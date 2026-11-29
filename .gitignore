@@ -1,0 +1,57 @@
+# Python environments and generated files
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+/backend/venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Model weights and generated ML artifacts
+*.weights.h5
+*.h5
+*.hdf5
+*.keras
+*.pt
+*.pth
+*.onnx
+*.tflite
+*.ckpt
+*.safetensors
+*.pkl
+*.joblib
+/backend/models/weights/*
+!/backend/models/weights/PLACE_WEIGHTS_HERE.txt
+
+# Local editor, browser check, and report-generation artifacts
+/.continue/
+/.tmp_*/
+/_report_render/
+/bao_cao_deepfake/
+/VietBaoCao/
+/scratch_*
+/*.py
+/*.ps1
+/test_save.docx
+/cell25_output.html
+/extracted_doc_summary.txt
+/phishing_details.txt
+/phishing_summary_clean.txt
+/notebook*.ipynb
+/v*_*.txt
+/*.docx
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

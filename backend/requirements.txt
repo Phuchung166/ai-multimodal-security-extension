@@ -1,0 +1,31 @@
+# ── Web Framework ─────────────────────────────────────────
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+python-multipart==0.0.9
+
+# ── Validation ────────────────────────────────────────────
+pydantic==2.9.2
+pydantic-settings==2.5.2
+
+# ── HTTP Client (download images từ URL) ──────────────────
+httpx==0.27.2
+
+# ── Image Processing ──────────────────────────────────────
+pillow==10.4.0
+numpy==1.26.4
+opencv-python-headless==4.10.0.84
+
+# ── Deep Learning (Inference) ─────────────────────────────
+tensorflow>=2.16.1
+keras>=3.0.0
+
+# ── Scikit-learn (metrics, URL features) ──────────────────
+scikit-learn==1.5.2
+
+# ── Phishing / URL Analysis ───────────────────────────────
+tldextract==5.1.2
+python-whois==0.9.4
+
+# ── Utilities ─────────────────────────────────────────────
+python-dotenv==1.0.1
+aiofiles==24.1.0

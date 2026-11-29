@@ -1,0 +1,19 @@
+{
+  "_about": "Small offline reference list for heuristic comparison only. It is not an allowlist, blocklist, or complete brand registry.",
+  "adobe": "adobe.com",
+  "amazon": "amazon.com",
+  "apple": "apple.com",
+  "facebook": "facebook.com",
+  "google": "google.com",
+  "instagram": "instagram.com",
+  "linkedin": "linkedin.com",
+  "microsoft": "microsoft.com",
+  "netflix": "netflix.com",
+  "paypal": "paypal.com",
+  "spotify": "spotify.com",
+  "steam": "steampowered.com",
+  "tiktok": "tiktok.com",
+  "twitter": "x.com",
+  "whatsapp": "whatsapp.com",
+  "yahoo": "yahoo.com"
+}

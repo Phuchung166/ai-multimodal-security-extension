@@ -1,0 +1,10 @@
+The default Deepfake adapter looks for compatible weights in:
+  moduleDeepfake/weights/<ACTIVE_MODEL>_selected.weights.h5
+  moduleDeepfake/weights/<ACTIVE_MODEL>.weights.h5
+
+backend/models/weights/ remains as a legacy fallback location. Do not copy or
+select a model here until the owner supplies the intended model and weights.
+
+Use DEEPFAKE_MODEL_VERSION to configure its reported version. If the supplied
+model uses a different architecture or file format, integrate it through the
+Deepfake adapter rather than changing the shared pipeline or API.

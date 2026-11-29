@@ -1,0 +1,227 @@
+"""Focused tests for model-independent Phishing extraction and status handling."""
+import asyncio
+import socket
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from config import get_settings
+from schemas.model import FusionBranch, NormalizedPrediction, PipelineStatus
+from schemas.phishing import PhishingRequest
+from services.fusion_engine import FusionEngine
+from services.pipelines.phishing import analyze_phishing_pipeline, prepare_phishing_input
+from services.pipelines.phishing_features import extract_phishing_features
+from services.pipelines.phishing_heuristics import score_phishing_rules
+from routers.phishing import router as phishing_router
+
+
+def extract(url: str, content: str = "", dom: dict | None = None) -> dict:
+    request = PhishingRequest(url=url, content=content, dom=dom or {})
+    return extract_phishing_features(prepare_phishing_input(request))
+
+
+class MissingModelAdapter:
+    def predict(self, features):
+        return NormalizedPrediction(status=PipelineStatus.MODEL_NOT_CONFIGURED)
+
+
+class BrokenModelAdapter:
+    def predict(self, features):
+        raise RuntimeError("adapter unavailable")
+
+
+class CompletedModelAdapter:
+    def predict(self, features):
+        return NormalizedPrediction(status=PipelineStatus.COMPLETED, classification="PHISHING", score=86.0)
+
+
+class MockModelAdapter:
+    def predict(self, features):
+        return NormalizedPrediction(status=PipelineStatus.MOCK, classification="MOCK", score=50.0)
+
+
+class PhishingFeatureTests(unittest.TestCase):
+    def test_regular_url_features(self):
+        features = extract("https://www.example.com/catalog/item")
+        self.assertEqual(features["url_features"]["registered_domain"], "example.com")
+        self.assertEqual(features["url_features"]["subdomain_count"], 1)
+        self.assertTrue(features["url_features"]["has_https"])
+        self.assertEqual(features["url_features"]["path_depth"], 2)
+
+    def test_ip_long_and_many_subdomains(self):
+        ip_features = extract("http://192.0.2.4/login")
+        self.assertTrue(ip_features["url_features"]["is_ip_address"])
+        long_features = extract("https://example.com/" + "x" * 220)
+        self.assertGreaterEqual(long_features["url_features"]["url_length"], 180)
+        nested = extract("https://one.two.three.four.example.com/")
+        self.assertGreaterEqual(nested["url_features"]["subdomain_count"], 4)
+
+    def test_shortener_and_brand_lookalikes(self):
+        short = extract("https://bit.ly/abc")
+        self.assertTrue(short["url_features"]["is_shortener"])
+        typo = extract("https://paypa1.com/")
+        self.assertEqual(typo["url_features"]["brand_match"]["match_type"], "typosquatting")
+        compound = extract("https://paypal-login.com/")
+        self.assertEqual(compound["url_features"]["brand_match"]["match_type"], "brand_in_domain_label")
+        unicode_host = extract("https://раypal.com/")  # first two characters are Cyrillic
+        self.assertEqual(unicode_host["url_features"]["brand_match"]["match_type"], "homograph")
+
+    def test_domain_length_and_query_shape_rules(self):
+        long_domain = extract("https://" + "a" * 45 + ".example.com/")
+        many_queries = extract("https://example.com/?" + "&".join(f"k{i}=v" for i in range(8)))
+        long_indicators, _ = score_phishing_rules(long_domain, get_settings())
+        query_indicators, _ = score_phishing_rules(many_queries, get_settings())
+        self.assertIn("Hostname length", long_indicators[0].evidence[0])
+        self.assertTrue(any("query parameters" in item for item in query_indicators[0].evidence))
+
+    def test_content_categories_and_ordinary_keyword(self):
+        lure = extract(
+            "https://accounts.example.net/",
+            "Urgent: verify your account. Enter OTP now and claim your prize with a bank payment.",
+        )
+        categories = lure["content_features"]["keyword_categories"]
+        self.assertTrue(categories["account_verification"]["matches"])
+        self.assertTrue(categories["otp"]["matches"])
+        self.assertTrue(categories["banking_payment"]["matches"])
+        self.assertTrue(categories["prize_reward"]["matches"])
+        normal = extract("https://example.org/", "Bank offices publish ordinary opening hours.")
+        indicators, assessment = score_phishing_rules(normal, get_settings())
+        self.assertEqual(len(indicators), 1)
+        self.assertEqual(assessment.risk_level, "LOW")
+
+    def test_rule_points_and_risk_thresholds_are_configurable(self):
+        features = extract("http://192.0.2.1/")
+        settings = SimpleNamespace(
+            phishing_risk_medium=3, phishing_risk_high=5, phishing_risk_critical=7,
+            phishing_rule_points={"ip_address": 4},
+        )
+        indicators, assessment = score_phishing_rules(features, settings)
+        self.assertEqual(assessment.score, sum(item.points for item in indicators))
+        self.assertEqual(assessment.risk_level, "CRITICAL")
+        self.assertEqual(assessment.thresholds["critical"], 7)
+
+    def test_forms_metadata_never_contains_entered_values(self):
+        features = extract("https://portal.example/", dom={
+            "forms": [{"action": "https://collect.example/post?token=FORM_SECRET", "has_password": True,
+                       "has_email": True, "has_sensitive_field": True, "inputs": 3}],
+        })
+        serialized = repr(features)
+        self.assertNotIn("FORM_SECRET", serialized)
+        self.assertEqual(features["behavior_features"]["external_form_count"], 1)
+        self.assertEqual(features["content_features"]["forms"][0]["action_origin"], "https://collect.example/")
+
+    def test_url_query_and_user_info_are_removed_from_adapter_input(self):
+        prepared = prepare_phishing_input(PhishingRequest(
+            url="https://user:URL_SECRET@example.com/private/path?token=QUERY_SECRET&next=x",
+        ))
+        features = extract_phishing_features(prepared)
+        serialized = repr(features) + repr(prepared)
+        self.assertNotIn("URL_SECRET", serialized)
+        self.assertNotIn("QUERY_SECRET", serialized)
+        self.assertEqual(features["url"], "https://example.com/")
+        self.assertEqual(features["url_features"]["query_parameter_count"], 2)
+        self.assertTrue(features["url_features"]["has_url_credentials"])
+
+    def test_empty_and_bounded_inputs(self):
+        features = extract("https://example.com/")
+        self.assertEqual(features["content_features"]["text_length"], 0)
+        with self.assertRaises(ValueError):
+            prepare_phishing_input(PhishingRequest(url="javascript:alert(1)"))
+        with self.assertRaises(ValueError):
+            PhishingRequest(url="https://example.com", content="x" * 20_001)
+
+
+class PhishingPipelineTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_model_keeps_scores_null_and_exposes_heuristic(self):
+        with patch("services.pipelines.phishing.get_phishing_adapter", return_value=MissingModelAdapter()):
+            result = await analyze_phishing_pipeline(PhishingRequest(
+                url="https://example.com/", content="Please verify your account and enter OTP."
+            ))
+        self.assertEqual(result.status, PipelineStatus.MODEL_NOT_CONFIGURED)
+        self.assertIsNone(result.classification)
+        self.assertIsNone(result.overall_score)
+        self.assertIsNotNone(result.heuristic_analysis)
+        self.assertFalse(result.heuristic_analysis.is_probability)
+        self.assertGreater(result.heuristic_analysis.score, 0)
+
+    async def test_adapter_error_preserves_heuristic_but_no_model_score(self):
+        with patch("services.pipelines.phishing.get_phishing_adapter", return_value=BrokenModelAdapter()):
+            result = await analyze_phishing_pipeline(PhishingRequest(url="https://example.com/"))
+        self.assertEqual(result.status, PipelineStatus.MODEL_ERROR)
+        self.assertIsNone(result.overall_score)
+        self.assertIsNone(result.url_score)
+        self.assertEqual(result.signals, [])
+        self.assertEqual(result.xai.factors, [])
+        self.assertIsNotNone(result.heuristic_analysis)
+        self.assertIn("adapter unavailable", result.error)
+
+    async def test_model_and_heuristic_scores_stay_separate(self):
+        with patch("services.pipelines.phishing.get_phishing_adapter", return_value=CompletedModelAdapter()):
+            result = await analyze_phishing_pipeline(PhishingRequest(
+                url="https://example.com/", content="Please verify your account and enter OTP."
+            ))
+        self.assertEqual(result.status, PipelineStatus.COMPLETED)
+        self.assertEqual(result.overall_score, 86.0)  # backward-compatible model score alias
+        self.assertEqual(result.model_prediction_score, 86.0)
+        self.assertIsNone(result.calibrated_risk_score)
+        self.assertIsNone(result.final_risk_assessment)
+        self.assertNotEqual(result.heuristic_analysis.score, result.model_prediction_score)
+
+    async def test_explicit_mock_does_not_appear_as_a_model_score(self):
+        with patch("services.pipelines.phishing.get_phishing_adapter", return_value=MockModelAdapter()):
+            result = await analyze_phishing_pipeline(PhishingRequest(url="https://example.com/"))
+        self.assertEqual(result.status, PipelineStatus.MOCK)
+        self.assertEqual(result.classification, "MOCK")
+        self.assertIsNone(result.overall_score)
+        self.assertIsNone(result.model_prediction_score)
+        self.assertIsNotNone(result.heuristic_analysis)
+
+    async def test_fusion_ignores_heuristic_only_branch(self):
+        phishing = FusionBranch(
+            status=PipelineStatus.MODEL_NOT_CONFIGURED,
+            result=NormalizedPrediction(status=PipelineStatus.MODEL_NOT_CONFIGURED, score=None,
+                                        metadata={"heuristic_score": 99}),
+        )
+        deepfake = FusionBranch(status=PipelineStatus.MODEL_NOT_CONFIGURED,
+                                 result=NormalizedPrediction(status=PipelineStatus.MODEL_NOT_CONFIGURED))
+        fused = FusionEngine().combine(deepfake, phishing)
+        self.assertEqual(fused.status, PipelineStatus.MODEL_NOT_CONFIGURED)
+        self.assertIsNone(fused.combined_score)
+        self.assertIsNone(fused.phishing_score)
+        self.assertIsNone(fused.risk_level)
+
+
+class PhishingApiIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        app = FastAPI()
+        app.include_router(phishing_router)
+        self.client = TestClient(app)
+
+    def test_endpoint_returns_features_without_model_verdict_or_url_secrets(self):
+        with patch("services.pipelines.phishing.get_phishing_adapter", return_value=MissingModelAdapter()), \
+             patch.object(socket, "create_connection", side_effect=AssertionError("backend must not fetch URLs")):
+            response = self.client.post("/api/v1/phishing/analyze", json={
+                "url": "https://example.com/path?token=API_SECRET",
+                "content": "Sign in to verify your account.",
+            })
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["status"], "MODEL_NOT_CONFIGURED")
+        self.assertIsNone(payload["overall_score"])
+        self.assertIsNone(payload["model_prediction_score"])
+        self.assertIsNone(payload["calibrated_risk_score"])
+        self.assertIsNone(payload["final_risk_assessment"])
+        self.assertEqual(payload["heuristic_analysis"]["status"], "HEURISTIC_ONLY")
+        self.assertNotIn("API_SECRET", response.text)
+        self.assertEqual(payload["url_analysis"]["scanned_url"], "https://example.com/")
+
+    def test_endpoint_rejects_non_http_schemes(self):
+        response = self.client.post("/api/v1/phishing/analyze", json={"url": "javascript:alert(1)"})
+        self.assertEqual(response.status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()
