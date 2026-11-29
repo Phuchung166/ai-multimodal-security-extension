@@ -1,3 +1,3 @@
-﻿# Model integration location
+﻿# Vị trí tích hợp mô hình
 
-Place the supplied Phishing model assets in this existing directory (named `modulePhishing` in the repository). Implement or configure the Phishing adapter through `PHISHING_ADAPTER`; URL/page preprocessing, API contracts and the extension remain independent of its framework and weight format. See `../backend/ARCHITECTURE.md`.
+Đặt các tài nguyên của mô hình Phishing trong thư mục hiện có này (tên trong repository là `modulePhishing`). Hãy triển khai hoặc cấu hình adapter Phishing thông qua `PHISHING_ADAPTER`. Khâu tiền xử lý URL/trang web, hợp đồng API và extension không phụ thuộc vào framework hay định dạng weights của mô hình. Xem `../backend/ARCHITECTURE.md`.

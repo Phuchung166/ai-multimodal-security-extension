@@ -1,3 +1,3 @@
-﻿# Model integration location
+﻿# Vị trí tích hợp mô hình
 
-Place the supplied Deepfake model configuration, architecture support, weights, model-specific preprocessing and metadata in this existing module directory. The default backend adapter looks for weights in `weights/`, and can be replaced through `DEEPFAKE_ADAPTER` without changing the data pipeline, API or extension. See `../backend/ARCHITECTURE.md`.
+Đặt cấu hình mô hình Deepfake, phần hỗ trợ kiến trúc, weights, tiền xử lý riêng cho mô hình và metadata trong thư mục module hiện có này. Adapter backend mặc định tìm weights trong `weights/`. Có thể thay adapter thông qua `DEEPFAKE_ADAPTER` mà không cần sửa pipeline dữ liệu, API hay extension. Xem `../backend/ARCHITECTURE.md`.

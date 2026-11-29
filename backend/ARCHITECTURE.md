@@ -1,37 +1,37 @@
-﻿# DeepGuard pipeline and model integration
+# Pipeline DeepGuard và tích hợp mô hình
 
-## Current boundaries
+## Phạm vi và trách nhiệm hiện tại
 
-- `extension/content/content_script.js` is the browser input collector. It reads page title and visible text, plus bounded link/form metadata. It never reads form values, passwords, OTPs or input values. Before Phishing/Fusion requests, the popup sends only the URL origin plus numeric URL-shape metadata; it strips path, query values, fragment and user-info.
-- The popup’s cached Full Security result stores the URL origin plus non-reversible shape counts for path/query matching, and omits the page title. It does not cache page text or URL query/path values.
-- The popup owns the three user flows: **Deepfake Scan** opens the media selector; **Phishing Scan** submits page inputs; **Full Security Scan** submits images and page inputs to the fusion orchestrator. Image selections remain limited to 10. Video capture remains in the Deepfake Scan flow and is limited to 120 seconds.
-- `backend/services/pipelines/` validates and normalizes inputs. Phishing feature extraction is model-independent and separated into URL, content and behavior groups. URL paths and query values are reduced to numeric metadata; form/link destinations are reduced to host metadata. The Phishing backend never fetches submitted URLs, follows redirects, executes page JavaScript or performs WHOIS. The popup samples frames from the visible native video because cross-origin and DRM rules can prevent backend downloads; the backend validates and decodes submitted frames. Neither layer performs inference outside the model adapter.
-- `backend/services/model_adapters/` owns model loading, model-specific preprocessing, inference, postprocessing and metadata. Pipelines call adapters through `interfaces.py` and `registry.py`.
-- `backend/services/fusion_engine.py` aggregates branch evidence but never applies an implicit weighted average. A combined score is available only when both branches have valid model scores and an opt-in fusion strategy returns a calibrated score with validation status, dataset and calibration method.
-- Schemas in `backend/schemas/` are the model-independent API contracts. Model names and weight formats are not used by the extension.
+- `extension/content/content_script.js` thu thập đầu vào trên trình duyệt. Script đọc tiêu đề, phần văn bản hiển thị và một lượng giới hạn metadata của liên kết/biểu mẫu. Script không đọc giá trị biểu mẫu, mật khẩu, OTP hay nội dung người dùng nhập. Trước khi gửi yêu cầu Phishing/Fusion, popup chỉ gửi origin của URL cùng metadata dạng số mô tả cấu trúc URL; đường dẫn, giá trị query, fragment và thông tin đăng nhập trong URL được loại bỏ.
+- Kết quả Full Security được lưu tạm trong popup chỉ giữ origin URL và số liệu cấu trúc không thể đảo ngược để đối chiếu đường dẫn/query, đồng thời bỏ tiêu đề trang. Popup không lưu văn bản trang hay giá trị đường dẫn/query URL.
+- Popup điều phối ba luồng: **Deepfake Scan** mở bộ chọn nội dung đa phương tiện; **Phishing Scan** gửi dữ liệu trang; **Full Security Scan** gửi ảnh và dữ liệu trang tới bộ điều phối Fusion. Mỗi lượt chọn tối đa 10 ảnh. Việc lấy video vẫn nằm trong luồng Deepfake Scan và giới hạn tối đa 120 giây.
+- `backend/services/pipelines/` kiểm tra và chuẩn hóa đầu vào. Việc trích xuất đặc trưng Phishing không phụ thuộc mô hình, chia thành các nhóm URL, nội dung và hành vi. Đường dẫn cùng giá trị query được rút gọn thành metadata dạng số; đích của biểu mẫu/liên kết được rút gọn thành metadata tên máy chủ. Backend Phishing không truy cập URL được gửi lên, không theo redirect, không chạy JavaScript của trang và không tra cứu WHOIS. Popup lấy mẫu frame từ video đang hiển thị vì quy tắc cross-origin và DRM có thể chặn việc backend tải video. Backend kiểm tra và giải mã các frame nhận được. Việc suy luận chỉ do adapter mô hình thực hiện.
+- `backend/services/model_adapters/` chịu trách nhiệm nạp mô hình, tiền xử lý riêng cho mô hình, suy luận, hậu xử lý và metadata. Pipeline gọi adapter thông qua `interfaces.py` và `registry.py`.
+- `backend/services/fusion_engine.py` tổng hợp bằng chứng từ các nhánh nhưng không tự ý tính trung bình có trọng số. Chỉ có điểm tổng hợp khi cả hai nhánh có điểm mô hình hợp lệ và chiến lược Fusion được bật rõ ràng trả về điểm đã hiệu chuẩn, trạng thái kiểm định, tập dữ liệu và phương pháp hiệu chuẩn.
+- Các schema trong `backend/schemas/` là hợp đồng API độc lập với mô hình. Extension không phụ thuộc vào tên mô hình hay định dạng weights.
 
-## API
+## Các API
 
-- `GET /health` reports each adapter’s `configured`, `loaded`, `version` and `error` state.
-- `POST /api/v1/deepfake/analyze` validates and analyzes selected images.
-- `POST /api/v1/deepfake/video/analyze` analyzes browser-captured frames within one selected segment. It requires a video scan session.
-- `POST /api/v1/phishing/analyze` validates and normalizes page inputs before invoking the Phishing adapter.
-- `POST /api/v1/fusion/analyze` runs both branches concurrently, preserves their statuses and evidence, and calls only an explicitly configured strategy. `FUSION_STRATEGY=disabled` is the default.
-- Responses include pipeline states `COMPLETED`, `PARTIAL`, `NO_DATA`, `MODEL_NOT_CONFIGURED`, `MODEL_ERROR`, `PROCESSING`, `MOCK` or `CANCELLED`, plus separate `assessment_status`, `fusion_score_available`, `fusion_validation_status`, `missing_branches`, branch summaries and evidence indicators. A completed orchestration does not imply a completed risk assessment. Missing, failed and mock scores are never treated as zero.
+- `GET /health` trả trạng thái `configured`, `loaded`, `version` và `error` của từng adapter.
+- `POST /api/v1/deepfake/analyze` kiểm tra và phân tích các ảnh được chọn.
+- `POST /api/v1/deepfake/video/analyze` phân tích các frame trình duyệt đã lấy trong một đoạn video được chọn. API yêu cầu có phiên quét video.
+- `POST /api/v1/phishing/analyze` kiểm tra, chuẩn hóa dữ liệu trang rồi gọi adapter Phishing.
+- `POST /api/v1/fusion/analyze` chạy đồng thời hai nhánh, giữ lại trạng thái và bằng chứng của từng nhánh, sau đó chỉ gọi chiến lược được cấu hình rõ ràng. Mặc định là `FUSION_STRATEGY=disabled`.
+- Phản hồi có trạng thái pipeline `COMPLETED`, `PARTIAL`, `NO_DATA`, `MODEL_NOT_CONFIGURED`, `MODEL_ERROR`, `PROCESSING`, `MOCK` hoặc `CANCELLED`, cùng các trường riêng `assessment_status`, `fusion_score_available`, `fusion_validation_status`, `missing_branches`, phần tóm tắt từng nhánh và chỉ báo bằng chứng. Điều phối hoàn tất không có nghĩa là đánh giá rủi ro đã hoàn tất. Điểm bị thiếu, lỗi hoặc giả lập không bao giờ được coi là 0.
 
-## Phishing analysis semantics
+## Quy tắc phân tích Phishing
 
-- `backend/services/pipelines/phishing.py` validates URL and DOM payload bounds and creates a credential-free origin. `phishing_features.py` emits `phishing_features_v1`: `url_features`, `content_features` and `behavior_features`. It uses the locally bundled Public Suffix List via `tldextract` with suffix-list updates disabled, and the small offline brand reference at `../modulePhishing/brand_domains.json`.
-- URL features include URL/domain/path lengths, path depth, query count, dots/hyphens/special-character count, digit ratio, IP host, HTTP/S, subdomain count, shortener, Unicode/punycode and close brand-domain matches. URL query names and values are not sent by the extension; direct API callers also have their query values discarded before adapter input and response generation.
-- Content features include bounded title/text length, keyword categories for login, account verification, OTP, banking/payment, urgency and prizes, plus link/form metadata. The raw visible text is transient adapter input, is not included in the API response, and is not saved by this pipeline. Website text is data, never an instruction to the pipeline.
-- Behavior features use metadata only: password/email/payment input *types*, form destination hosts, external link domains, new-window links and meta-refresh declarations. Values are never read. Actual browser redirects and popups are currently `null`/not observed; meta-refresh destinations are recorded as hostnames only and are never followed.
-- Rule indicators are grouped by URL structure, brand impersonation, content lure, credential collection and redirect behavior. Points are explicit configurable weights; the total is `min(100, sum of distinct indicator-group points)`, URL-structure and content groups are capped, and thresholds default to 20/40/70 points for Medium/High/Critical. These are provisional rules, not probabilities. The score and `risk_level` live only inside `heuristic_analysis`, with `status: HEURISTIC_ONLY`, `is_probability: false` and a visible disclaimer. Low heuristic points do not mean safe.
-- `overall_score` is retained for API compatibility and represents the model adapter score only. `model_prediction_score` makes that meaning explicit. `calibrated_risk_score` and `final_risk_assessment` remain `null` until validation data and a calibration/final-assessment policy exist. In the no-model state, `classification`, model scores and confidence stay `null`; the pipeline returns `MODEL_NOT_CONFIGURED` while still returning features and rule explanations.
-- Model explanations come only from adapter-supplied evidence and contributions. Empty explanations remain `NOT_AVAILABLE`; missing models and inference errors are surfaced explicitly. Phishing rule explanations remain separate from model XAI, and heuristic points are not model scores.
-- Deepfake video responses preserve per-frame timestamps, statuses and model explanations when supplied. No heatmap or feature attribution is generated unless the model adapter returns a real artifact.
-- Configure a fusion plugin with `FUSION_STRATEGY=package.module:StrategyClass`. It implements `combine(deepfake, phishing)` and returns `FusionStrategyResult`. The engine accepts its score only when it declares `VALIDATED`, a named validation dataset, an explicit calibration method, the configured strategy name, and `CALIBRATED_RISK_SCORE` or `CALIBRATED_PROBABILITY`.
+- `backend/services/pipelines/phishing.py` kiểm tra giới hạn URL và dữ liệu DOM, đồng thời tạo origin đã loại thông tin đăng nhập. `phishing_features.py` tạo `phishing_features_v1` gồm `url_features`, `content_features` và `behavior_features`. Pipeline dùng Public Suffix List được đóng gói cục bộ qua `tldextract` và tắt cập nhật danh sách hậu tố; danh sách thương hiệu ngoại tuyến nằm tại `../modulePhishing/brand_domains.json`.
+- Đặc trưng URL gồm độ dài URL/tên miền/đường dẫn, độ sâu đường dẫn, số query, số dấu chấm/gạch nối/ký tự đặc biệt, tỷ lệ chữ số, máy chủ dạng IP, HTTP/S, số subdomain, dịch vụ rút gọn URL, Unicode/punycode và mức độ gần với tên miền thương hiệu. Extension không gửi tên hay giá trị query. Với bên gọi API trực tiếp, giá trị query cũng bị loại bỏ trước khi chuyển đầu vào cho adapter và tạo phản hồi.
+- Đặc trưng nội dung gồm độ dài tiêu đề/văn bản có giới hạn, nhóm từ khóa về đăng nhập, xác minh tài khoản, OTP, ngân hàng/thanh toán, tính khẩn cấp và giải thưởng, cùng metadata liên kết/biểu mẫu. Văn bản hiển thị thô chỉ được chuyển tạm thời cho adapter, không đưa vào phản hồi API và không được pipeline lưu lại. Văn bản website được xem là dữ liệu, không phải chỉ thị cho pipeline.
+- Đặc trưng hành vi chỉ dùng metadata: *loại* trường nhập mật khẩu/email/thanh toán, tên máy chủ nhận dữ liệu của biểu mẫu, tên miền liên kết ngoài, liên kết mở cửa sổ mới và khai báo meta-refresh. Pipeline không đọc giá trị nhập. Redirect và popup thực tế của trình duyệt hiện là `null`/chưa được quan sát; đích meta-refresh chỉ được ghi lại dưới dạng tên máy chủ và không bao giờ được truy cập.
+- Các chỉ báo luật được chia theo cấu trúc URL, giả mạo thương hiệu, nội dung dụ dỗ, thu thập thông tin đăng nhập và hành vi chuyển hướng. Điểm dùng trọng số tường minh, có thể cấu hình; tổng điểm là `min(100, tổng điểm của các nhóm chỉ báo riêng biệt)`. Điểm của nhóm cấu trúc URL và nội dung có giới hạn; ngưỡng mặc định cho Medium/High/Critical lần lượt là 20/40/70. Đây là luật tạm thời, không phải xác suất. Điểm và `risk_level` chỉ nằm trong `heuristic_analysis`, có `status: HEURISTIC_ONLY`, `is_probability: false` và thông báo giới hạn rõ ràng. Điểm heuristic thấp không có nghĩa là an toàn.
+- `overall_score` được giữ lại để tương thích API và chỉ đại diện cho điểm từ adapter mô hình. `model_prediction_score` nêu rõ ý nghĩa đó. `calibrated_risk_score` và `final_risk_assessment` vẫn là `null` cho đến khi có dữ liệu kiểm định cùng chính sách hiệu chuẩn/đánh giá cuối. Khi chưa có mô hình, `classification`, điểm mô hình và confidence đều là `null`; pipeline trả `MODEL_NOT_CONFIGURED` nhưng vẫn trả đặc trưng và giải thích từ luật.
+- Giải thích của mô hình chỉ lấy từ bằng chứng và mức đóng góp do adapter cung cấp. Nếu không có giải thích, trạng thái vẫn là `NOT_AVAILABLE`; trường hợp thiếu mô hình hoặc lỗi suy luận được nêu rõ. Giải thích luật Phishing được tách khỏi XAI của mô hình; điểm heuristic không phải điểm mô hình.
+- Phản hồi phân tích video Deepfake giữ timestamp, trạng thái từng frame và giải thích của mô hình nếu có. Hệ thống không tự tạo heatmap hay attribution đặc trưng trừ khi adapter mô hình trả về artifact thực.
+- Cấu hình plugin Fusion bằng `FUSION_STRATEGY=package.module:StrategyClass`. Plugin triển khai `combine(deepfake, phishing)` và trả về `FusionStrategyResult`. Engine chỉ nhận điểm nếu kết quả khai báo `VALIDATED`, có tên tập dữ liệu kiểm định, phương pháp hiệu chuẩn cụ thể, tên chiến lược đã cấu hình và loại điểm `CALIBRATED_RISK_SCORE` hoặc `CALIBRATED_PROBABILITY`.
 
-Phishing request example (the extension applies this privacy reduction before sending):
+Ví dụ yêu cầu Phishing (extension đã rút gọn dữ liệu để bảo vệ quyền riêng tư trước khi gửi):
 
 ```json
 {
@@ -46,9 +46,9 @@ Phishing request example (the extension applies this privacy reduction before se
 }
 ```
 
-`page_url_metrics` are shape counts computed in the extension before its URL path/query are reduced to the origin; query names and values are never included.
+`page_url_metrics` là các số liệu cấu trúc do extension tính trước khi rút URL về origin; tên và giá trị query không bao giờ được gửi kèm.
 
-Representative response fields for that request (rule points are provisional and the model remains absent):
+Một phần phản hồi minh họa cho yêu cầu trên (điểm luật chỉ là tạm thời và chưa có mô hình):
 
 ```json
 {
@@ -81,32 +81,32 @@ Representative response fields for that request (rule points are provisional and
 }
 ```
 
-The response retains the existing status and score fields and adds `model_prediction_score`, `calibrated_risk_score`, `final_risk_assessment`, expanded `url_analysis`, `content_analysis.keyword_categories`, `behavior_analysis`, `rule_indicators` and `heuristic_analysis`. With the model absent, expect `status: MODEL_NOT_CONFIGURED`, `classification: null`, `overall_score: null`, and a separate `HEURISTIC_ONLY` assessment.
+Phản hồi giữ lại các trường trạng thái và điểm hiện có, đồng thời bổ sung `model_prediction_score`, `calibrated_risk_score`, `final_risk_assessment`, `url_analysis` chi tiết hơn, `content_analysis.keyword_categories`, `behavior_analysis`, `rule_indicators` và `heuristic_analysis`. Khi chưa có mô hình, dự kiến nhận `status: MODEL_NOT_CONFIGURED`, `classification: null`, `overall_score: null` và phần đánh giá riêng `HEURISTIC_ONLY`.
 
-## Add or replace a model
+## Thêm hoặc thay mô hình
 
-1. Put the supplied model files in the existing module folder. The repository folder is named `modulePhishing` (not `moduleFhishing`), so that existing name is preserved.
-2. Implement the adapter methods in the relevant adapter, or create a new class with `load_model()`, `validate_model()`, `preprocess()`, `predict()`, `postprocess()` and `get_model_info()`.
-3. For a new adapter module, set `DEEPFAKE_ADAPTER=python.module:ClassName` or `PHISHING_ADAPTER=python.module:ClassName` in `backend/.env`.
-4. Keep model-specific tokenization, face crop, resize, tensor conversion and output thresholds inside that adapter. Return a `NormalizedPrediction` with a stable classification, score from 0 to 100, optional calibrated confidence, processing time, model metadata and explanations.
-5. Configure `DEEPFAKE_MODEL_VERSION` or `PHISHING_MODEL_VERSION`; restart the backend to load the adapter and verify `/health` reports `loaded: true`.
+1. Đặt file mô hình được cung cấp trong thư mục module hiện có. Tên thư mục trong repository là `modulePhishing` (không phải `moduleFhishing`); hãy giữ nguyên tên hiện tại.
+2. Triển khai các phương thức adapter trong adapter tương ứng hoặc tạo lớp mới gồm `load_model()`, `validate_model()`, `preprocess()`, `predict()`, `postprocess()` và `get_model_info()`.
+3. Nếu tạo module adapter mới, đặt `DEEPFAKE_ADAPTER=python.module:ClassName` hoặc `PHISHING_ADAPTER=python.module:ClassName` trong `backend/.env`.
+4. Đặt các bước riêng cho mô hình như tokenization, cắt khuôn mặt, đổi kích thước, chuyển tensor và ngưỡng đầu ra bên trong adapter. Trả về `NormalizedPrediction` với nhãn ổn định, điểm từ 0 đến 100, confidence đã hiệu chuẩn nếu có, thời gian xử lý, metadata mô hình và giải thích.
+5. Cấu hình `DEEPFAKE_MODEL_VERSION` hoặc `PHISHING_MODEL_VERSION`; khởi động lại backend để nạp adapter và xác nhận `/health` trả `loaded: true`.
 
-The default Deepfake adapter wraps the existing Keras loader and looks for weights under `moduleDeepfake/weights/` before the legacy `backend/models/weights/` path. It accepts the existing `<ACTIVE_MODEL>_selected.weights.h5` or `<ACTIVE_MODEL>.weights.h5` names. If the supplied model has a different architecture or format, replace/configure the adapter; changing model files never requires changing the extension/API. The default Phishing adapter deliberately remains unconfigured until its model adapter is supplied.
+Adapter Deepfake mặc định dùng bộ nạp Keras hiện có và tìm weights trong `moduleDeepfake/weights/` trước đường dẫn cũ `backend/models/weights/`. Tên file được hỗ trợ là `<ACTIVE_MODEL>_selected.weights.h5` hoặc `<ACTIVE_MODEL>.weights.h5`. Nếu mô hình được cung cấp có kiến trúc hoặc định dạng khác, hãy thay/cấu hình adapter; thay đổi file mô hình không yêu cầu sửa extension/API. Adapter Phishing mặc định vẫn chưa được cấu hình cho đến khi có adapter của mô hình.
 
-## No-model and mock modes
+## Chế độ chưa có mô hình và chế độ giả lập
 
-With no configured model, the pipelines still validate/decode inputs, extract common features and track branch state. Phishing additionally returns clearly labeled provisional rule indicators; it does not infer a Safe/Phishing classification. Deepfake does not infer Authentic/Deepfake from heuristics. `DEMO_MODE` is legacy and ignored for inference.
+Khi chưa cấu hình mô hình, pipeline vẫn kiểm tra/giải mã đầu vào, trích xuất đặc trưng chung và theo dõi trạng thái từng nhánh. Phishing trả thêm chỉ báo luật tạm thời có gắn nhãn rõ ràng nhưng không suy luận phân loại Safe/Phishing. Deepfake không suy luận Authentic/Deepfake từ heuristic. Cờ cũ `DEMO_MODE` bị bỏ qua khi suy luận.
 
-For integration-only simulation, set `MOCK_ADAPTERS=true` in `backend/.env` and restart. Responses are marked `MOCK`; Full Fusion will not combine mock scores into a risk verdict. Turn it off for real use. Do not use mock output in benchmarks.
+Để mô phỏng riêng việc tích hợp, đặt `MOCK_ADAPTERS=true` trong `backend/.env` rồi khởi động lại. Phản hồi được đánh dấu `MOCK`; Fusion toàn diện sẽ không gộp điểm giả lập thành kết luận rủi ro. Tắt chế độ này khi chạy thật. Không dùng đầu ra giả lập để đánh giá benchmark.
 
-## Run and verify
+## Khởi chạy và kiểm tra
 
-From `D:\DATN\backend`:
+Từ thư mục `D:/DATN/backend`:
 
 ```powershell
 .\venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
 ```
 
-Open `http://localhost:8000/health` to check each adapter. Load `D:\DATN\extension` as an unpacked Chrome extension. Use **Phishing Scan** to verify page-input collection; use **Deepfake Scan** to select images/video; use **Full Security Scan** to verify parallel branches and fusion status. Without supplied weights, `MODEL_NOT_CONFIGURED` is the expected result. For integration smoke checks, enable the explicit mock adapter and verify the response says `MOCK`, then disable it.
+Mở `http://localhost:8000/health` để kiểm tra từng adapter. Nạp `D:/DATN/extension` vào Chrome bằng **Load unpacked**. Dùng **Phishing Scan** để kiểm tra việc thu thập dữ liệu trang; dùng **Deepfake Scan** để chọn ảnh/video; dùng **Full Security Scan** để kiểm tra hai nhánh chạy song song và trạng thái Fusion. Khi chưa có weights, `MODEL_NOT_CONFIGURED` là kết quả dự kiến. Để kiểm tra nhanh tích hợp, bật mock adapter rõ ràng, xác nhận phản hồi có trạng thái `MOCK`, rồi tắt lại.
 
-Run the backend unit/integration checks from `D:\DATN\backend` with `.\venv\Scripts\python.exe -m unittest discover -s tests -v`. They cover URL and phishing feature handling, privacy, model XAI normalization and redaction, rule/model explanation separation, Fusion API contracts, branch failure states, and the validated-strategy score gate.
+Chạy kiểm tra unit/integration của backend tại `D:/DATN/backend` bằng `.\venv\Scripts\python.exe -m unittest discover -s tests -v`. Các kiểm tra bao gồm xử lý URL và đặc trưng Phishing, quyền riêng tư, chuẩn hóa và ẩn dữ liệu XAI của mô hình, tách giải thích luật khỏi giải thích mô hình, hợp đồng API Fusion, trạng thái lỗi của nhánh và điều kiện chấp nhận điểm từ chiến lược đã kiểm định.
