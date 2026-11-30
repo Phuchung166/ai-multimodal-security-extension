@@ -6,17 +6,18 @@ from services.pipelines.phishing_features import BRAND_DOMAINS
 
 
 DEFAULT_RULE_POINTS = {
-    "url_long": 7, "url_very_long": 12, "long_domain": 8, "high_digit_ratio": 8,
-    "many_hyphens": 5, "special_characters": 8, "many_query_parameters": 5,
-    "ip_address": 15, "at_symbol": 18,
-    "many_subdomains": 10, "shortener": 7, "http_only": 3,
-    "unicode_domain": 5, "typosquatting": 22, "homograph": 28,
+    "public_url_feed_match": 100,
+    "url_long": 2, "url_very_long": 5, "long_domain": 2, "high_digit_ratio": 3,
+    "many_hyphens": 2, "special_characters": 2, "many_query_parameters": 2,
+    "ip_address": 8, "at_symbol": 10,
+    "many_subdomains": 3, "shortener": 2, "http_only": 1,
+    "unicode_domain": 3, "typosquatting": 22, "homograph": 28,
     "brand_in_subdomain": 18, "brand_in_domain_label": 15,
-    "keyword_login": 5, "keyword_verification": 7,
-    "keyword_otp": 12, "keyword_banking_payment": 6, "keyword_urgency": 7,
-    "keyword_prize": 8, "password_form": 6, "external_form": 10,
-    "external_sensitive_form": 18,
-    "external_password_form": 25, "cross_domain_refresh": 10,
+    "keyword_login": 1, "keyword_verification": 2,
+    "keyword_otp": 3, "keyword_banking_payment": 2, "keyword_urgency": 2,
+    "keyword_prize": 2, "password_form": 2, "external_form": 5,
+    "external_sensitive_form": 12,
+    "external_password_form": 20, "cross_domain_refresh": 5,
     "brand_form_mismatch": 8,
 }
 
@@ -41,6 +42,21 @@ def score_phishing_rules(features: dict, settings) -> tuple[list[PhishingRiskInd
     content = features["content_features"]
     behavior = features["behavior_features"]
     indicators: list[PhishingRiskIndicator] = []
+    public_feed = features.get("public_url_feed", {})
+    feed_status = str(public_feed.get("status", "NOT_CONFIGURED"))
+    feed_updated_at = public_feed.get("updated_at_utc")
+
+    if public_feed.get("match"):
+        indicators.append(_indicator(
+            "PUBLIC_FEED_EXACT_URL", "known_phishing_url", "URL khớp feed phishing công khai",
+            "URL khớp chính xác theo hostname, đường dẫn và truy vấn với một mục trong OpenPhish Community Feed còn hạn.",
+            "OPENPHISH_COMMUNITY", [
+                "Đối chiếu chính xác hostname/đường dẫn/tham số; bỏ qua scheme và fragment, không khớp gần đúng theo tên miền.",
+                f"Feed cập nhật lúc {feed_updated_at or 'không rõ'} UTC.",
+            ], points["public_url_feed_match"],
+            "Không nhập mật khẩu, OTP hoặc thông tin thanh toán. Mở trang chính thức bằng dấu trang hoặc địa chỉ đã biết.",
+            "critical",
+        ))
 
     url_evidence: list[str] = []
     url_points = 0
@@ -83,7 +99,7 @@ def score_phishing_rules(features: dict, settings) -> tuple[list[PhishingRiskInd
     if url["has_unicode_or_punycode"]:
         url_points += points["unicode_domain"]
         url_evidence.append("The hostname contains Unicode or punycode labels.")
-    url_points = min(30, url_points)
+    url_points = min(15, url_points)
     if url_evidence:
         indicators.append(_indicator(
             "URL_STRUCTURE", "url_structure", "URL structure needs review",
@@ -128,7 +144,7 @@ def score_phishing_rules(features: dict, settings) -> tuple[list[PhishingRiskInd
         if matches:
             content_points += points.get(rule_key, default_points)
             content_evidence.append(f"{label}: {', '.join(matches[:4])}.")
-    content_points = min(30, content_points)
+    content_points = min(12, content_points)
     if content_evidence:
         indicators.append(_indicator(
             "CONTENT_LURE", "content_lure", "Potentially sensitive request wording",
@@ -197,9 +213,14 @@ def score_phishing_rules(features: dict, settings) -> tuple[list[PhishingRiskInd
         recommendations = ["No configured rule matched the available metadata. This is not a safety verdict; continue using normal caution."]
     assessment = HeuristicAssessment(
         status="HEURISTIC_ONLY", score=total, risk_level=risk_level, is_probability=False,
-        provisional=True, method="Transparent rule groups with configurable points and thresholds",
-        calculation="min(100, sum of distinct rule-indicator group points; URL structure and content groups are capped)",
+        provisional=True,
+        method="Rule groups with reduced weight for weak signals and exact matching against a fresh local public URL feed",
+        calculation="min(100, sum of indicator groups; URL structure is capped at 15, text keywords at 12, and an exact feed match receives 100)",
         thresholds={"medium": medium, "high": high, "critical": critical},
         disclaimer=_DISCLAIMER, recommendations=recommendations,
+        public_url_feed_status=feed_status,
+        public_url_feed_updated_at_utc=feed_updated_at,
+        public_url_feed_match=bool(public_feed.get("match")),
+        public_url_feed_entries=int(public_feed.get("entry_count", 0) or 0),
     )
     return indicators, assessment

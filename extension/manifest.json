@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "DeepGuard AI",
+  "name": "Phát hiện Deepfake và Phishing",
   "version": "1.0.0",
   "description": "AI-powered deepfake detection and phishing/scam recognition for safer browsing",
   "icons": {
@@ -17,7 +17,7 @@
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     },
-    "default_title": "DeepGuard AI"
+    "default_title": "AI Web"
   },
   "background": {
     "service_worker": "background/service_worker.js"
@@ -37,5 +37,8 @@
   ],
   "host_permissions": [
     "<all_urls>"
-  ]
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
 }

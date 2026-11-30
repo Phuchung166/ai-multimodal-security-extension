@@ -1,17 +1,21 @@
 """
-DeepGuard AI — Pydantic Schemas cho Phishing module
+Pydantic schemas for the Phishing module
 """
 import json
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing import Optional
-from schemas.model import PipelineStatus, ScoreType
+from schemas.model import ModelPrediction, PipelineStatus, ScoreType
 from schemas.explanations import ExplanationBundle, FusionExplanation, CombinedIndicator, OverallAssessment
 
 
 # ── Request ─────────────────────────────────────────────────
 class PhishingRequest(BaseModel):
     url: str = Field(min_length=1, max_length=4096)
+    # Optional, transient URL used by the supplied model. The pipeline returns
+    # only the origin and never stores this value.
+    model_url: Optional[str] = Field(default=None, max_length=4096)
     content: str = Field(default="", max_length=20000)
+    html_snapshot: str = Field(default="", max_length=1_000_000)
     dom: dict = Field(default_factory=dict)
 
     @field_validator("dom")
@@ -56,6 +60,10 @@ class HeuristicAssessment(BaseModel):
     thresholds: dict[str, int]
     disclaimer: str
     recommendations: list[str] = Field(default_factory=list)
+    public_url_feed_status: str = "NOT_CONFIGURED"
+    public_url_feed_updated_at_utc: Optional[str] = None
+    public_url_feed_match: bool = False
+    public_url_feed_entries: int = Field(default=0, ge=0)
 
 
 class PhishingSignal(BaseModel):
@@ -117,6 +125,7 @@ class PhishingResponse(BaseModel):
     rule_indicators: list[PhishingRiskIndicator] = Field(default_factory=list)
     heuristic_analysis: Optional[HeuristicAssessment] = None
     model_explanation: ExplanationBundle = Field(default_factory=ExplanationBundle)
+    model_predictions: list[ModelPrediction] = Field(default_factory=list)
     rule_explanation: ExplanationBundle = Field(default_factory=ExplanationBundle)
     signals_count: int
     signals: list[PhishingSignal]
@@ -138,8 +147,10 @@ class PhishingResponse(BaseModel):
 # ── Fusion ──────────────────────────────────────────────────
 class FusionRequest(BaseModel):
     url: str = Field(min_length=1, max_length=4096)
+    model_url: Optional[str] = Field(default=None, max_length=4096)
     media: list[dict] = Field(default_factory=list, max_length=10)
     content: str = Field(default="", max_length=20000)
+    html_snapshot: str = Field(default="", max_length=1_000_000)
     dom: dict = Field(default_factory=dict)
 
 

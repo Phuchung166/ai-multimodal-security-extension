@@ -17,12 +17,13 @@ from schemas.deepfake import (
     XAIFactor, XAIResult,
 )
 from schemas.explanations import ExplanationBundle, ExplanationItem, ExplanationStatus
-from schemas.model import NormalizedPrediction, PipelineStatus, ScoreType
+from schemas.model import ModelPrediction, NormalizedPrediction, PipelineStatus, ScoreType
 from services.model_adapters.registry import get_deepfake_adapter
 from services.explanation_aggregation import aggregate_explanations, normalize_model_explanation
 
 logger = logging.getLogger(__name__)
-_FLAGGED_THRESHOLD = 60.0
+def _flagged_threshold() -> float:
+    return float(get_settings().deepfake_threshold) * 100.0
 
 
 async def download_image(url: str) -> np.ndarray | None:
@@ -44,7 +45,7 @@ async def download_image(url: str) -> np.ndarray | None:
             chunks: list[bytes] = []
             size = 0
             async with httpx.AsyncClient(timeout=settings.request_timeout_seconds, follow_redirects=True,
-                                         headers={"User-Agent": "DeepGuard/1.0"}) as client:
+                                         headers={"User-Agent": "AIWebExtension/1.0"}) as client:
                 async with client.stream("GET", url) as response:
                     if response.status_code != 200 or not response.headers.get("content-type", "").startswith("image/"):
                         return None
@@ -94,6 +95,15 @@ async def _analyze_single_media(item: MediaItem) -> MediaResult:
     elif prediction.status == PipelineStatus.MODEL_ERROR:
         error = next((str(item.get("message")) for item in prediction.explanation if item.get("message")),
                      "Deepfake inference failed.")
+    elif prediction.status == PipelineStatus.NO_DATA:
+        error = str(prediction.metadata.get("no_data_reason") or "No usable face was detected; this input was not classified.")
+    elif prediction.status == PipelineStatus.PARTIAL:
+        model_rows = prediction.metadata.get("model_predictions", [])
+        if isinstance(model_rows, list):
+            completed_count = sum(1 for item in model_rows if isinstance(item, dict)
+                                  and item.get("status") == PipelineStatus.COMPLETED.value
+                                  and item.get("score") is not None)
+            error = f"{completed_count}/{len(model_rows)} configured models returned results; no ensemble score is available."
     explanation = normalize_model_explanation(
         prediction.explanation, prediction.status, "DEEPFAKE_MODEL",
         prediction.explanation_method, scope=item.id,
@@ -103,7 +113,9 @@ async def _analyze_single_media(item: MediaItem) -> MediaResult:
         else ScoreType.MOCK if prediction.status == PipelineStatus.MOCK else None
     )
     artifacts = prediction.metadata.get("artifacts", [])
-    artifacts = [str(value)[:512] for value in artifacts[:10] if isinstance(value, str)] if isinstance(artifacts, list) else []
+    artifacts = [str(value)[:1_000_000] for value in artifacts[:3] if isinstance(value, str)] if isinstance(artifacts, list) else []
+    model_predictions = prediction.metadata.get("model_predictions", [])
+    model_predictions = model_predictions if isinstance(model_predictions, list) else []
     return MediaResult(
         id=item.id, src=item.src, type=item.type,
         deepfake_score=prediction.score if prediction.status == PipelineStatus.COMPLETED else None,
@@ -111,6 +123,10 @@ async def _analyze_single_media(item: MediaItem) -> MediaResult:
         classification=prediction.classification if prediction.status == PipelineStatus.COMPLETED else None,
         confidence=prediction.confidence if prediction.status == PipelineStatus.COMPLETED else None,
         status=prediction.status, model_version=model_version,
+        model_predictions=model_predictions,
+        face_bbox=prediction.metadata.get("face_bbox"),
+        face_count=int(prediction.metadata.get("face_count", 1 if face_detected else 0) or 0),
+        face_findings=prediction.metadata.get("face_findings", []),
         grad_cam_available=bool(prediction.metadata.get("grad_cam_available", False)),
         artifacts=artifacts, face_detected=face_detected, error=error, explanation=explanation,
         processing_time_ms=prediction.processing_time_ms if prediction.processing_time_ms is not None else round((time.perf_counter() - started) * 1000, 1),
@@ -133,6 +149,8 @@ async def analyze_deepfake(request: DeepfakeRequest) -> DeepfakeResponse:
     statuses = {result.status for result in results}
     if PipelineStatus.COMPLETED in statuses:
         status = PipelineStatus.COMPLETED if statuses == {PipelineStatus.COMPLETED} else PipelineStatus.PARTIAL
+    elif PipelineStatus.PARTIAL in statuses:
+        status = PipelineStatus.PARTIAL
     elif PipelineStatus.MOCK in statuses:
         status = PipelineStatus.MOCK
     elif PipelineStatus.MODEL_ERROR in statuses:
@@ -147,10 +165,10 @@ async def analyze_deepfake(request: DeepfakeRequest) -> DeepfakeResponse:
     score = round(max(valid), 1) if valid and status == PipelineStatus.COMPLETED else None
     return DeepfakeResponse(
         success=status in (PipelineStatus.COMPLETED, PipelineStatus.MOCK), status=status,
-        classification=("DEEPFAKE" if score is not None and score >= _FLAGGED_THRESHOLD else "AUTHENTIC") if score is not None else None,
+        classification=("DEEPFAKE" if score is not None and score >= _flagged_threshold() else "AUTHENTIC") if score is not None else None,
         overall_score=score,
         score_type=(ScoreType.MODEL_SCORE_UNCALIBRATED if status == PipelineStatus.COMPLETED else ScoreType.MOCK if status == PipelineStatus.MOCK else None),
-        media_count=len(results), flagged_count=sum(1 for value in valid if value >= _FLAGGED_THRESHOLD) if status == PipelineStatus.COMPLETED else None,
+        media_count=len(results), flagged_count=sum(1 for value in valid if value >= _flagged_threshold()) if status == PipelineStatus.COMPLETED else None,
         items=results,
         xai=XAIResult(factors=_legacy_factors(aggregate_explanations([item.explanation for item in results]))),
         explanation=aggregate_explanations([item.explanation for item in results]),
@@ -185,12 +203,20 @@ async def analyze_video_frames(request: VideoAnalysisRequest) -> DeepfakeRespons
     completed = [item for item in frame_response.items if item.status == PipelineStatus.COMPLETED and item.deepfake_score is not None]
     score = round(sum(item.deepfake_score for item in completed) / len(completed), 1) if completed and frame_response.status == PipelineStatus.COMPLETED else None
     status = frame_response.status
+    representative = next((item for item in completed if item.face_bbox), None)
     summary = MediaResult(
         id=request.id, src=request.src, type="video", deepfake_score=score,
         score_type=(ScoreType.MODEL_SCORE_UNCALIBRATED if status == PipelineStatus.COMPLETED else ScoreType.MOCK if status == PipelineStatus.MOCK else None),
-        classification=("DEEPFAKE" if score is not None and score >= _FLAGGED_THRESHOLD else "AUTHENTIC") if score is not None else None,
+        classification=("DEEPFAKE" if score is not None and score >= _flagged_threshold() else "AUTHENTIC") if score is not None else None,
         confidence=None, status=status, model_version=frame_response.model_version,
-        grad_cam_available=False, artifacts=[], face_detected=any(item.face_detected for item in completed),
+        model_predictions=_aggregate_video_model_predictions(frame_response.items),
+        face_bbox=representative.face_bbox if representative else None,
+        face_count=max((item.face_count for item in completed), default=0),
+        face_findings=[finding for item in completed for finding in item.face_findings],
+        client_filter_stats=request.client_filter_stats,
+        grad_cam_available=any(item.grad_cam_available for item in completed),
+        artifacts=next((item.artifacts for item in completed if item.artifacts), []),
+        face_detected=any(item.face_detected for item in completed),
         error=frame_response.error, analyzed_segment_start_seconds=request.segment_start_seconds,
         analyzed_segment_end_seconds=request.segment_end_seconds, analyzed_frame_count=len(request.frames),
         processing_time_ms=frame_response.processing_time_ms,
@@ -201,13 +227,18 @@ async def analyze_video_frames(request: VideoAnalysisRequest) -> DeepfakeRespons
             score=item.deepfake_score if item.status == PipelineStatus.COMPLETED else None,
             classification=item.classification if item.status == PipelineStatus.COMPLETED else None,
             model_version=item.model_version,
+            model_predictions=item.model_predictions,
+            face_bbox=item.face_bbox,
+            face_count=item.face_count,
+            face_findings=item.face_findings,
+            artifacts=item.artifacts,
             explanation=item.explanation,
         ) for frame, item in zip(request.frames, frame_response.items)],
     )
     return DeepfakeResponse(
         success=status in (PipelineStatus.COMPLETED, PipelineStatus.MOCK), status=status,
         classification=summary.classification, confidence=None, overall_score=score,
-        media_count=1, flagged_count=(sum(1 for item in completed if item.deepfake_score >= _FLAGGED_THRESHOLD) if status == PipelineStatus.COMPLETED else None),
+        media_count=1, flagged_count=(sum(1 for item in completed if item.deepfake_score >= _flagged_threshold()) if status == PipelineStatus.COMPLETED else None),
         items=[summary], xai=frame_response.xai, explanation=frame_response.explanation, model_version=summary.model_version,
         processing_time_ms=round((time.perf_counter() - started) * 1000, 1), error=summary.error,
     )
@@ -223,3 +254,37 @@ def _legacy_factors(bundle: ExplanationBundle) -> list[XAIFactor]:
             direction="negative" if item.contribution < 0 else "positive",
         ))
     return factors
+
+
+def _aggregate_video_model_predictions(items: list[MediaResult]) -> list[ModelPrediction]:
+    grouped: dict[str, list[ModelPrediction]] = {}
+    for item in items:
+        for prediction in item.model_predictions:
+            grouped.setdefault(prediction.model_name, []).append(prediction)
+
+    summaries: list[ModelPrediction] = []
+    for model_name, predictions in grouped.items():
+        valid = [item for item in predictions
+                 if item.status == PipelineStatus.COMPLETED and item.score is not None]
+        if len(predictions) == len(items) and len(valid) == len(items):
+            scores = [item.score for item in valid if item.score is not None]
+            labels = [item.classification for item in valid if item.classification]
+            counts = {label: labels.count(label) for label in set(labels)}
+            winners = [label for label, count in counts.items() if count == max(counts.values())] if counts else []
+            summaries.append(ModelPrediction(
+                model_name=model_name,
+                status=PipelineStatus.COMPLETED,
+                classification=winners[0] if len(winners) == 1 else None,
+                score=round(sum(scores) / len(scores), 1),
+                score_type=valid[0].score_type,
+                model_version=valid[0].model_version,
+                processing_time_ms=sum(item.processing_time_ms or 0 for item in valid),
+            ))
+        else:
+            summaries.append(ModelPrediction(
+                model_name=model_name,
+                status=PipelineStatus.PARTIAL,
+                model_version=predictions[0].model_version,
+                error="This model did not return a completed score for every analyzed frame.",
+            ))
+    return summaries

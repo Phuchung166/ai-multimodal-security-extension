@@ -1,112 +1,83 @@
-# Pipeline DeepGuard và tích hợp mô hình
+# Kiến trúc tiện ích phân tích nội dung web
 
-## Phạm vi và trách nhiệm hiện tại
+## Phân công xử lý
 
-- `extension/content/content_script.js` thu thập đầu vào trên trình duyệt. Script đọc tiêu đề, phần văn bản hiển thị và một lượng giới hạn metadata của liên kết/biểu mẫu. Script không đọc giá trị biểu mẫu, mật khẩu, OTP hay nội dung người dùng nhập. Trước khi gửi yêu cầu Phishing/Fusion, popup chỉ gửi origin của URL cùng metadata dạng số mô tả cấu trúc URL; đường dẫn, giá trị query, fragment và thông tin đăng nhập trong URL được loại bỏ.
-- Kết quả Full Security được lưu tạm trong popup chỉ giữ origin URL và số liệu cấu trúc không thể đảo ngược để đối chiếu đường dẫn/query, đồng thời bỏ tiêu đề trang. Popup không lưu văn bản trang hay giá trị đường dẫn/query URL.
-- Popup điều phối ba luồng: **Deepfake Scan** mở bộ chọn nội dung đa phương tiện; **Phishing Scan** gửi dữ liệu trang; **Full Security Scan** gửi ảnh và dữ liệu trang tới bộ điều phối Fusion. Mỗi lượt chọn tối đa 10 ảnh. Việc lấy video vẫn nằm trong luồng Deepfake Scan và giới hạn tối đa 120 giây.
-- `backend/services/pipelines/` kiểm tra và chuẩn hóa đầu vào. Việc trích xuất đặc trưng Phishing không phụ thuộc mô hình, chia thành các nhóm URL, nội dung và hành vi. Đường dẫn cùng giá trị query được rút gọn thành metadata dạng số; đích của biểu mẫu/liên kết được rút gọn thành metadata tên máy chủ. Backend Phishing không truy cập URL được gửi lên, không theo redirect, không chạy JavaScript của trang và không tra cứu WHOIS. Popup lấy mẫu frame từ video đang hiển thị vì quy tắc cross-origin và DRM có thể chặn việc backend tải video. Backend kiểm tra và giải mã các frame nhận được. Việc suy luận chỉ do adapter mô hình thực hiện.
-- `backend/services/model_adapters/` chịu trách nhiệm nạp mô hình, tiền xử lý riêng cho mô hình, suy luận, hậu xử lý và metadata. Pipeline gọi adapter thông qua `interfaces.py` và `registry.py`.
-- `backend/services/fusion_engine.py` tổng hợp bằng chứng từ các nhánh nhưng không tự ý tính trung bình có trọng số. Chỉ có điểm tổng hợp khi cả hai nhánh có điểm mô hình hợp lệ và chiến lược Fusion được bật rõ ràng trả về điểm đã hiệu chuẩn, trạng thái kiểm định, tập dữ liệu và phương pháp hiệu chuẩn.
-- Các schema trong `backend/schemas/` là hợp đồng API độc lập với mô hình. Extension không phụ thuộc vào tên mô hình hay định dạng weights.
+- **Extension Manifest V3:** popup nhận thao tác, Content Script lấy snapshot DOM và media, service worker xử lý sự kiện tab và badge. `MutationObserver` cập nhật danh sách ảnh/video khi trang thay đổi.
+- **YuNet ở client:** popup dùng ONNX Runtime Web/WASM để lọc frame video. Session được giữ lại giữa các frame; thời gian khởi tạo được tách khỏi thời gian warm inference. Chỉ frame qua lọc được gửi cho RetinaFace. Mục tiêu dưới 25 ms/frame chưa được xác nhận trên thiết bị triển khai.
+- **FastAPI:** schema kiểm tra payload và giới hạn request. Pipeline gọi adapter Deepfake hoặc Phishing. REST API là đường giao tiếp; không có Triton hoặc TensorRT trong cấu hình này.
+- **Deepfake adapter:** suy luận bằng ONNX Runtime từ graph Xception + block-DCT đã xuất từ checkpoint seed 42; đầu vào là từng crop RGB 380 × 380 và đầu ra là `fused`. RetinaFace cũng chạy bằng ONNX Runtime để tìm tối đa 10 mặt có hộp phát hiện lớn nhất, mở rộng từng hộp 30% và tạo crop. Mỗi mặt được chấm riêng; điểm ảnh là điểm cao nhất trong các mặt đã xử lý. Ảnh có hơn 10 mặt có thể bỏ qua các mặt nhỏ hơn; ảnh đám đông chưa được đánh giá. Không thấy mặt thì trả `NO_DATA`. Checkpoint H5 vẫn được giữ làm nguồn đối chiếu và dựng Grad-CAM bằng Keras; H5 không tham gia đường suy luận lấy điểm.
+- **Phishing adapter:** nạp model `tfidf_full` và fallback `tfidf_url` từ `modulePhishing/bundle/`. Parser HTML và cấu hình model đi cùng bundle. Adapter kiểm tra SHA-256 của model trước khi nạp.
+- **Fusion engine:** kết quả của hai nhánh được giữ riêng. `FUSION_STRATEGY=disabled` cho tới khi có tập dữ liệu ghép cặp, calibration và kiểm định độc lập.
 
-## Các API
+## API hiện có
 
-- `GET /health` trả trạng thái `configured`, `loaded`, `version` và `error` của từng adapter.
-- `POST /api/v1/deepfake/analyze` kiểm tra và phân tích các ảnh được chọn.
-- `POST /api/v1/deepfake/video/analyze` phân tích các frame trình duyệt đã lấy trong một đoạn video được chọn. API yêu cầu có phiên quét video.
-- `POST /api/v1/phishing/analyze` kiểm tra, chuẩn hóa dữ liệu trang rồi gọi adapter Phishing.
-- `POST /api/v1/fusion/analyze` chạy đồng thời hai nhánh, giữ lại trạng thái và bằng chứng của từng nhánh, sau đó chỉ gọi chiến lược được cấu hình rõ ràng. Mặc định là `FUSION_STRATEGY=disabled`.
-- Phản hồi có trạng thái pipeline `COMPLETED`, `PARTIAL`, `NO_DATA`, `MODEL_NOT_CONFIGURED`, `MODEL_ERROR`, `PROCESSING`, `MOCK` hoặc `CANCELLED`, cùng các trường riêng `assessment_status`, `fusion_score_available`, `fusion_validation_status`, `missing_branches`, phần tóm tắt từng nhánh và chỉ báo bằng chứng. Điều phối hoàn tất không có nghĩa là đánh giá rủi ro đã hoàn tất. Điểm bị thiếu, lỗi hoặc giả lập không bao giờ được coi là 0.
+| Phương thức | Đường dẫn | Mục đích |
+|---|---|---|
+| GET | `/health` | Trạng thái nạp model và phiên bản adapter. |
+| POST | `/api/v1/deepfake/session` | Mở phiên phân tích ảnh/video. |
+| POST | `/api/v1/deepfake/analyze` | Phân tích tối đa 10 ảnh trong một yêu cầu. |
+| POST | `/api/v1/deepfake/video/analyze` | Phân tích tối đa 10 frame từ đoạn video không quá 120 giây. |
+| POST | `/api/v1/phishing/analyze` | Phân tích URL, HTML snapshot, text và thống kê DOM. |
+| POST | `/api/v1/fusion/analyze` | Điều phối hai nhánh; không tạo điểm chung khi fusion đang tắt. |
 
-## Quy tắc phân tích Phishing
+Phản hồi phân biệt `COMPLETED`, `PARTIAL`, `NO_DATA`, `MODEL_NOT_CONFIGURED`, `MODEL_ERROR`, `MOCK` và các trạng thái phiên. Client chỉ hiển thị nhãn khi model trả dự đoán hợp lệ; trạng thái thiếu hoặc lỗi không được xem là an toàn.
 
-- `backend/services/pipelines/phishing.py` kiểm tra giới hạn URL và dữ liệu DOM, đồng thời tạo origin đã loại thông tin đăng nhập. `phishing_features.py` tạo `phishing_features_v1` gồm `url_features`, `content_features` và `behavior_features`. Pipeline dùng Public Suffix List được đóng gói cục bộ qua `tldextract` và tắt cập nhật danh sách hậu tố; danh sách thương hiệu ngoại tuyến nằm tại `../modulePhishing/brand_domains.json`.
-- Đặc trưng URL gồm độ dài URL/tên miền/đường dẫn, độ sâu đường dẫn, số query, số dấu chấm/gạch nối/ký tự đặc biệt, tỷ lệ chữ số, máy chủ dạng IP, HTTP/S, số subdomain, dịch vụ rút gọn URL, Unicode/punycode và mức độ gần với tên miền thương hiệu. Extension không gửi tên hay giá trị query. Với bên gọi API trực tiếp, giá trị query cũng bị loại bỏ trước khi chuyển đầu vào cho adapter và tạo phản hồi.
-- Đặc trưng nội dung gồm độ dài tiêu đề/văn bản có giới hạn, nhóm từ khóa về đăng nhập, xác minh tài khoản, OTP, ngân hàng/thanh toán, tính khẩn cấp và giải thưởng, cùng metadata liên kết/biểu mẫu. Văn bản hiển thị thô chỉ được chuyển tạm thời cho adapter, không đưa vào phản hồi API và không được pipeline lưu lại. Văn bản website được xem là dữ liệu, không phải chỉ thị cho pipeline.
-- Đặc trưng hành vi chỉ dùng metadata: *loại* trường nhập mật khẩu/email/thanh toán, tên máy chủ nhận dữ liệu của biểu mẫu, tên miền liên kết ngoài, liên kết mở cửa sổ mới và khai báo meta-refresh. Pipeline không đọc giá trị nhập. Redirect và popup thực tế của trình duyệt hiện là `null`/chưa được quan sát; đích meta-refresh chỉ được ghi lại dưới dạng tên máy chủ và không bao giờ được truy cập.
-- Các chỉ báo luật được chia theo cấu trúc URL, giả mạo thương hiệu, nội dung dụ dỗ, thu thập thông tin đăng nhập và hành vi chuyển hướng. Điểm dùng trọng số tường minh, có thể cấu hình; tổng điểm là `min(100, tổng điểm của các nhóm chỉ báo riêng biệt)`. Điểm của nhóm cấu trúc URL và nội dung có giới hạn; ngưỡng mặc định cho Medium/High/Critical lần lượt là 20/40/70. Đây là luật tạm thời, không phải xác suất. Điểm và `risk_level` chỉ nằm trong `heuristic_analysis`, có `status: HEURISTIC_ONLY`, `is_probability: false` và thông báo giới hạn rõ ràng. Điểm heuristic thấp không có nghĩa là an toàn.
-- `overall_score` được giữ lại để tương thích API và chỉ đại diện cho điểm từ adapter mô hình. `model_prediction_score` nêu rõ ý nghĩa đó. `calibrated_risk_score` và `final_risk_assessment` vẫn là `null` cho đến khi có dữ liệu kiểm định cùng chính sách hiệu chuẩn/đánh giá cuối. Khi chưa có mô hình, `classification`, điểm mô hình và confidence đều là `null`; pipeline trả `MODEL_NOT_CONFIGURED` nhưng vẫn trả đặc trưng và giải thích từ luật.
-- Giải thích của mô hình chỉ lấy từ bằng chứng và mức đóng góp do adapter cung cấp. Nếu không có giải thích, trạng thái vẫn là `NOT_AVAILABLE`; trường hợp thiếu mô hình hoặc lỗi suy luận được nêu rõ. Giải thích luật Phishing được tách khỏi XAI của mô hình; điểm heuristic không phải điểm mô hình.
-- Phản hồi phân tích video Deepfake giữ timestamp, trạng thái từng frame và giải thích của mô hình nếu có. Hệ thống không tự tạo heatmap hay attribution đặc trưng trừ khi adapter mô hình trả về artifact thực.
-- Cấu hình plugin Fusion bằng `FUSION_STRATEGY=package.module:StrategyClass`. Plugin triển khai `combine(deepfake, phishing)` và trả về `FusionStrategyResult`. Engine chỉ nhận điểm nếu kết quả khai báo `VALIDATED`, có tên tập dữ liệu kiểm định, phương pháp hiệu chuẩn cụ thể, tên chiến lược đã cấu hình và loại điểm `CALIBRATED_RISK_SCORE` hoặc `CALIBRATED_PROBABILITY`.
+## Luồng Deepfake
 
-Ví dụ yêu cầu Phishing (extension đã rút gọn dữ liệu để bảo vệ quyền riêng tư trước khi gửi):
+1. Người dùng chọn ảnh hoặc video trong popup. Quét video giới hạn 10 thời điểm trong đoạn được chọn.
+2. Với video HTML5 đang hiển thị, Content Script tua video và trả vị trí vùng video. Popup chụp tab, cắt frame bằng Canvas API rồi chạy YuNet.
+3. Nếu có ít hơn ba frame qua bộ lọc, popup trả `NO_DATA` và không gửi frame lên server.
+4. Backend gọi RetinaFace trên frame ứng viên, giữ tối đa 10 mặt có hộp phát hiện lớn nhất, mở rộng mỗi hộp 30% rồi resize từng crop RGB về 380 × 380. Nếu có hơn 10 mặt, các mặt nhỏ hơn không được chấm; ảnh đông người chưa được đánh giá.
+5. Adapter gọi ONNX riêng cho từng mặt. Điểm ảnh/frame là điểm cao nhất của các mặt. Score được đánh dấu chưa hiệu chuẩn cho miền web.
+6. Kết quả kèm bbox, số mặt, điểm từng mặt, trạng thái, timestamp, thời gian xử lý và Grad-CAM theo từng mặt nếu tạo được.
 
-```json
-{
-  "url": "https://accounts.example.com/",
-  "content": "Please verify your account and enter the OTP.",
-  "dom": {
-    "title": "Account verification",
-    "page_url_metrics": {"url_length": 55, "path_length": 12, "path_depth": 2, "query_parameter_count": 2},
-    "forms": [{"action": "https://collect.example/", "has_password": true, "has_email": true, "inputs": 3}],
-    "links": []
-  }
-}
-```
+Ảnh tĩnh hiện chưa qua YuNet; backend tự chạy RetinaFace cho mọi mặt phát hiện được. Iframe video được liệt kê theo metadata nhưng chưa có đường trích frame trong iframe.
 
-`page_url_metrics` là các số liệu cấu trúc do extension tính trước khi rút URL về origin; tên và giá trị query không bao giờ được gửi kèm.
+Popup có thể bị đóng khi người dùng chuyển tiêu điểm. Vì vậy, thao tác bắt đầu quét chuyển phiên sang tab extension riêng trước khi gửi request. Kết quả từng ảnh được lưu theo tab nguồn và hiển thị trong bảng kết quả trên scanner; đóng tab scanner giữa chừng sẽ hủy phiên.
 
-Một phần phản hồi minh họa cho yêu cầu trên (điểm luật chỉ là tạm thời và chưa có mô hình):
+## Luồng Phishing
 
-```json
-{
-  "success": false,
-  "status": "MODEL_NOT_CONFIGURED",
-  "classification": null,
-  "overall_score": null,
-  "model_prediction_score": null,
-  "calibrated_risk_score": null,
-  "final_risk_assessment": null,
-  "url_analysis": {
-    "domain": "accounts.example.com",
-    "registered_domain": "example.com",
-    "scanned_url": "https://accounts.example.com/",
-    "query_parameter_count": 2,
-    "redirect_count": null
-  },
-  "rule_indicators": [
-    {"id": "CONTENT_LURE", "source": "CONTENT", "points": 19, "evidence": ["Account verification wording: verify your account.", "OTP or verification-code wording: otp."]},
-    {"id": "FORM_COLLECTION", "source": "BEHAVIOR", "points": 25, "evidence": ["1 password form(s) have a cross-domain action."]}
-  ],
-  "heuristic_analysis": {
-    "status": "HEURISTIC_ONLY",
-    "score": 44,
-    "risk_level": "HIGH",
-    "is_probability": false,
-    "provisional": true,
-    "thresholds": {"medium": 20, "high": 40, "critical": 70}
-  }
-}
-```
+Extension gửi URL đã lọc cùng HTML snapshot tối đa 1 MB và các thống kê DOM. Snapshot bỏ script, thuộc tính sự kiện và giá trị input/textarea/select. Backend không truy cập URL và không thực thi JavaScript. Parser trong bundle tạo record theo đúng cấu hình training.
 
-Phản hồi giữ lại các trường trạng thái và điểm hiện có, đồng thời bổ sung `model_prediction_score`, `calibrated_risk_score`, `final_risk_assessment`, `url_analysis` chi tiết hơn, `content_analysis.keyword_categories`, `behavior_analysis`, `rule_indicators` và `heuristic_analysis`. Khi chưa có mô hình, dự kiến nhận `status: MODEL_NOT_CONFIGURED`, `classification: null`, `overall_score: null` và phần đánh giá riêng `HEURISTIC_ONLY`.
+- HTML sử dụng được: `tfidf_full.joblib`, calibrator và threshold `0.7213946910323263`.
+- HTML thiếu hoặc không dùng được: `tfidf_url.joblib`, calibrator và threshold `0.8434556234776395`.
+- Calibration được khớp theo cohort nguồn của bundle; không đại diện cho prevalence trên lưu lượng web.
+- Giải thích là đóng góp tuyến tính ở thang logit thô. Đây không phải xác suất độc lập của từng feature.
 
-## Thêm hoặc thay mô hình
+Heuristic chạy tách khỏi model. Các dấu hiệu URL hình thái và từ khóa có trọng số thấp, với tổng tối đa lần lượt 15 và 12 điểm. URL được đối chiếu với snapshot OpenPhish Community cục bộ còn mới bằng hostname, đường dẫn và query chính xác; scheme và fragment được bỏ qua. Không có matching gần đúng theo domain vì shared hosting có thể chứa cả trang hợp lệ lẫn độc hại. Hit mặc định có trọng số 100 trong thang heuristic riêng; có thể cấu hình qua `PHISHING_RULE_POINTS`. Snapshot được tải thủ công bằng `backend/scripts/update_phishing_feed.py`, bị loại khỏi Git và tự ngừng sử dụng khi quá 36 giờ. Backend chỉ đọc file cục bộ, không gửi URL cần phân tích tới nguồn feed và không truy cập đích URL. Một số giá trị query nhạy cảm được lọc trước khi URL tới backend, nên hit cần đúng giá trị đó có thể không khớp.
 
-1. Đặt file mô hình được cung cấp trong thư mục module hiện có. Tên thư mục trong repository là `modulePhishing` (không phải `moduleFhishing`); hãy giữ nguyên tên hiện tại.
-2. Triển khai các phương thức adapter trong adapter tương ứng hoặc tạo lớp mới gồm `load_model()`, `validate_model()`, `preprocess()`, `predict()`, `postprocess()` và `get_model_info()`.
-3. Nếu tạo module adapter mới, đặt `DEEPFAKE_ADAPTER=python.module:ClassName` hoặc `PHISHING_ADAPTER=python.module:ClassName` trong `backend/.env`.
-4. Đặt các bước riêng cho mô hình như tokenization, cắt khuôn mặt, đổi kích thước, chuyển tensor và ngưỡng đầu ra bên trong adapter. Trả về `NormalizedPrediction` với nhãn ổn định, điểm từ 0 đến 100, confidence đã hiệu chuẩn nếu có, thời gian xử lý, metadata mô hình và giải thích.
-5. Cấu hình `DEEPFAKE_MODEL_VERSION` hoặc `PHISHING_MODEL_VERSION`; khởi động lại backend để nạp adapter và xác nhận `/health` trả `loaded: true`.
+## Dữ liệu và quyền riêng tư
 
-Adapter Deepfake mặc định dùng bộ nạp Keras hiện có và tìm weights trong `moduleDeepfake/weights/` trước đường dẫn cũ `backend/models/weights/`. Tên file được hỗ trợ là `<ACTIVE_MODEL>_selected.weights.h5` hoặc `<ACTIVE_MODEL>.weights.h5`. Nếu mô hình được cung cấp có kiến trúc hoặc định dạng khác, hãy thay/cấu hình adapter; thay đổi file mô hình không yêu cầu sửa extension/API. Adapter Phishing mặc định vẫn chưa được cấu hình cho đến khi có adapter của mô hình.
+- Mặc định endpoint là `http://localhost:8000`. Nếu người dùng cấu hình endpoint từ xa, popup hỏi xác nhận trước khi gửi trang hoặc media.
+- Collector không đọc cookie hoặc giá trị người dùng nhập. URL loại user info và fragment; các giá trị query có khóa nhạy cảm bị thay thế.
+- Không có chế độ tự quét và gửi dữ liệu ngay khi mở trang. Người dùng chọn chức năng và kích hoạt lượt quét.
+- Phân tích ảnh/video phụ thuộc quyền chụp tab và nội dung đang hiển thị; DRM, iframe cross-origin hoặc video chưa tải có thể khiến frame không lấy được.
+- Không lưu payload HTML/video lâu dài trong pipeline. Popup chỉ lưu kết quả đã rút gọn theo tab.
 
-## Chế độ chưa có mô hình và chế độ giả lập
+## Trạng thái hiệu năng
 
-Khi chưa cấu hình mô hình, pipeline vẫn kiểm tra/giải mã đầu vào, trích xuất đặc trưng chung và theo dõi trạng thái từng nhánh. Phishing trả thêm chỉ báo luật tạm thời có gắn nhãn rõ ràng nhưng không suy luận phân loại Safe/Phishing. Deepfake không suy luận Authentic/Deepfake từ heuristic. Cờ cũ `DEMO_MODE` bị bỏ qua khi suy luận.
+Backend ghi thời gian xử lý; kết quả video lưu thời gian khởi tạo YuNet riêng với thời gian warm filter. Ngày 30/11/2026, đã smoke-test trên Brave với backend chạy cục bộ: `/health` báo Deepfake và Phishing đã nạp; ảnh mẫu đi qua extension, RetinaFace và ONNX Runtime, có Grad-CAM; lượt Full Scan trả kết quả cho cả hai nhánh và giữ Fusion ở trạng thái chưa cấu hình. Đây là kiểm tra luồng, không phải phép đo độ chính xác hay benchmark. Chưa có phép đo tổng thể trên 100 trang và 50 video, chưa thu CPU/RAM client. Không dùng mục tiêu dưới 25 ms/frame như kết quả đo.
 
-Để mô phỏng riêng việc tích hợp, đặt `MOCK_ADAPTERS=true` trong `backend/.env` rồi khởi động lại. Phản hồi được đánh dấu `MOCK`; Fusion toàn diện sẽ không gộp điểm giả lập thành kết luận rủi ro. Tắt chế độ này khi chạy thật. Không dùng đầu ra giả lập để đánh giá benchmark.
+### Smoke test Phishing trên trang công khai
 
-## Khởi chạy và kiểm tra
+Ngày 30/11/2026, dùng chế độ Phishing trong extension Brave; dữ liệu trang đã lọc được gửi tới backend cục bộ. Cả bảy trang bên dưới trả nhãn `LEGITIMATE`.
 
-Từ thư mục `D:/DATN/backend`:
+| Trang | Điểm hiển thị (/100) | Số dấu hiệu |
+|---|---:|---:|
+| Wikipedia | 33,6 | 7 |
+| Mozilla | 9,1 | 8 |
+| GOV.UK | 6,5 | 8 |
+| W3C | 0,8 | 8 |
+| NASA | 0,2 | 8 |
+| Cloudflare | 44,3 | 8 |
+| NPR | 0,1 | 8 |
 
-```powershell
-.\venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
-```
+Đây là mẫu kiểm tra chức năng nhỏ, không phải tập đánh giá đại diện. Nhãn hợp lệ được xác định ở mức tên miền; các điểm là đầu ra của model, không phải ước lượng false-positive rate. Cloudflare có điểm cao nhất trong mẫu nhưng vẫn được phân loại `LEGITIMATE`; cần đưa trang này vào tập kiểm định có gán nhãn độc lập trước khi điều chỉnh ngưỡng. BBC không được tính vì trình duyệt nhận `ERR_CONNECTION_REFUSED` khi tải trang.
 
-Mở `http://localhost:8000/health` để kiểm tra từng adapter. Nạp `D:/DATN/extension` vào Chrome bằng **Load unpacked**. Dùng **Phishing Scan** để kiểm tra việc thu thập dữ liệu trang; dùng **Deepfake Scan** để chọn ảnh/video; dùng **Full Security Scan** để kiểm tra hai nhánh chạy song song và trạng thái Fusion. Khi chưa có weights, `MODEL_NOT_CONFIGURED` là kết quả dự kiến. Để kiểm tra nhanh tích hợp, bật mock adapter rõ ràng, xác nhận phản hồi có trạng thái `MOCK`, rồi tắt lại.
+### Kiểm thử tự động và artifact
 
-Chạy kiểm tra unit/integration của backend tại `D:/DATN/backend` bằng `.\venv\Scripts\python.exe -m unittest discover -s tests -v`. Các kiểm tra bao gồm xử lý URL và đặc trưng Phishing, quyền riêng tư, chuẩn hóa và ẩn dữ liệu XAI của mô hình, tách giải thích luật khỏi giải thích mô hình, hợp đồng API Fusion, trạng thái lỗi của nhánh và điều kiện chấp nhận điểm từ chiến lược đã kiểm định.
+Lần chạy được ghi nhận có 42 ca, gồm unit test URL/heuristic/XAI/Fusion, API test bằng adapter giả, kiểm tra nhiều khuôn mặt, manifest và các đường dẫn asset của extension, cùng smoke test ONNX và bundle Phishing thực. Lần chạy đó diễn ra trước khi tích hợp feed công khai và chỉnh trọng số heuristic; chưa chạy lại với các thay đổi mới. Test model kiểm tra nạp được, shape/score hợp lệ và route được chọn; chúng không đánh giá nhãn dự đoán. Chi tiết và lệnh tái lập được ghi trong [TESTING.md](../TESTING.md).
+
+Trong smoke test artifact Phishing, HTML fixture rút gọn cho `example.org` nhận `PHISHING` 93,73/100. Do đầu vào là HTML minh họa tối giản chứ không phải snapshot đầy đủ của trang, không thể dùng một trường hợp này để kết luận về độ chính xác. Cần thêm test bằng snapshot có nhãn để đánh giá false positive.
+
+Kiểm tra file tham chiếu trong popup phát hiện script ONNX Runtime Web trước đây trỏ tương đối nhầm vào `popup/vendor/`; đường dẫn đã được sửa thành `../vendor/ort/ort.min.js` và có regression test để tránh lỗi quay lại.

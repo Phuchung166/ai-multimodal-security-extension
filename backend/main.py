@@ -1,5 +1,5 @@
 """
-DeepGuard AI — FastAPI Application
+FastAPI backend for the browser extension
 Entry point: uvicorn main:app --reload
 """
 import logging
@@ -17,7 +17,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     datefmt="%H:%M:%S",
 )
-logger = logging.getLogger("deepguard")
+logger = logging.getLogger("ai_web_extension")
 
 # ── Config ────────────────────────────────────────────────────
 from config import get_settings
@@ -28,11 +28,14 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("=" * 55)
-    logger.info("  DeepGuard AI Backend — Starting")
+    logger.info("  AI Web Analysis Backend — Starting")
     logger.info(f"  Mock adapters: {settings.mock_adapters}")
     if settings.demo_mode:
         logger.warning("  Legacy DEMO_MODE is ignored; set MOCK_ADAPTERS=true only for labeled integration simulations.")
-    logger.info(f"  Active model: {settings.active_model}")
+    if settings.deepfake_models:
+        logger.info("  Deepfake models: %s", [item.get("name", "unnamed") for item in settings.deepfake_models])
+    else:
+        logger.info(f"  Active model: {settings.active_model}")
     logger.info(f"  Weights dir : {settings.model_weights_dir}")
 
     from services.model_adapters.registry import get_deepfake_adapter, get_phishing_adapter
@@ -44,14 +47,14 @@ async def lifespan(app: FastAPI):
 
     logger.info("=" * 55)
     yield
-    logger.info("[DeepGuard] Shutting down...")
+    logger.info("[AI Web] Shutting down...")
 
 
 # ── FastAPI App ───────────────────────────────────────────────
 app = FastAPI(
-    title="DeepGuard AI — Backend",
+    title="AI Web Analysis Backend",
     description=(
-        "Backend API cho Chrome Extension DeepGuard AI.\n\n"
+        "Backend API cho tiện ích trình duyệt phân tích nội dung web.\n\n"
         "Phát hiện **Deepfake** (hình ảnh/video bị làm giả) và **Phishing/Scam** (trang web lừa đảo)."
     ),
     version="1.0.0",
@@ -98,12 +101,11 @@ async def health():
     Kiểm tra trạng thái backend.
     Extension gọi endpoint này để hiển thị trạng thái kết nối.
     """
-    from services import model_loader
     from services.model_adapters.registry import get_deepfake_adapter, get_phishing_adapter
-    model_loaded = model_loader.get_loaded_model() is not None
-    weights_path = settings.weights_path
+    model_path = settings.onnx_model_path
     deepfake_info = get_deepfake_adapter().get_model_info()
     phishing_info = get_phishing_adapter().get_model_info()
+    model_loaded = deepfake_info.loaded
 
     return {
         "status": "ok",
@@ -112,11 +114,13 @@ async def health():
         "legacy_demo_mode_ignored": settings.demo_mode,
         "mock_adapters": settings.mock_adapters,
         "model": {
-            "active": settings.active_model,
+            "active": "ensemble" if settings.deepfake_models else settings.active_model,
+            "configured_models": [item.get("name", "unnamed") for item in settings.deepfake_models]
+                                 if settings.deepfake_models else [settings.active_model],
             "loaded": model_loaded,
-            "version": model_loader.get_model_version(),
-            "weights_found": weights_path is not None,
-            "weights_path": str(weights_path) if weights_path else None,
+            "version": deepfake_info.version,
+            "weights_found": model_loaded if settings.deepfake_models else model_path is not None,
+            "artifact_path": str(model_path) if model_path and not settings.deepfake_models else None,
         },
         "modules": {
             "deepfake": deepfake_info.model_dump(),
@@ -128,7 +132,7 @@ async def health():
 @app.get("/", tags=["system"])
 async def root():
     return {
-        "message": "DeepGuard AI Backend is running",
+        "message": "AI Web Analysis Backend is running",
         "docs": "/docs",
         "health": "/health",
     }

@@ -1,5 +1,5 @@
 /**
- * DeepGuard AI — Content Script
+ * AI Web — Content Script
  * Thu thập thông tin từ trang web để gửi lên Backend
  * Chạy trong context của trang web (isolated world)
  */
@@ -235,6 +235,65 @@ function collectDomFeatures() {
   };
 }
 
+function collectSanitizedHtmlSnapshot() {
+  if (!document.documentElement) return '';
+  const copy = document.documentElement.cloneNode(true);
+  copy.querySelectorAll('script, style, noscript, template').forEach(node => {
+    if (node.matches('script[src]')) node.textContent = '';
+    else node.remove();
+  });
+  copy.querySelectorAll('input, textarea, select, option').forEach(node => {
+    node.removeAttribute('value');
+    node.removeAttribute('checked');
+    node.removeAttribute('selected');
+    node.removeAttribute('name');
+    if (node.matches('textarea, option')) node.textContent = '';
+  });
+  copy.querySelectorAll('*').forEach(node => {
+    for (const attribute of [...node.attributes]) {
+      if (/^on/i.test(attribute.name) || /^data-/i.test(attribute.name)) node.removeAttribute(attribute.name);
+    }
+    for (const attribute of ['href', 'src', 'action', 'poster']) {
+      const raw = node.getAttribute(attribute);
+      if (!raw) continue;
+      try {
+        const url = new URL(raw, document.baseURI);
+        if (!['http:', 'https:'].includes(url.protocol)) { node.removeAttribute(attribute); continue; }
+        url.username = '';
+        url.password = '';
+        url.hash = '';
+        for (const key of [...url.searchParams.keys()]) {
+          if (/(token|session|auth|pass|email|phone|otp|secret|api.?key|access.?key|user.?id|verification|code)/i.test(key)) {
+            url.searchParams.set(key, '[redacted]');
+          }
+        }
+        node.setAttribute(attribute, url.href.slice(0, 2048));
+      } catch { node.removeAttribute(attribute); }
+    }
+  });
+  return copy.outerHTML.slice(0, 1_000_000);
+}
+
+let lastPublishedMediaSignature = '';
+let mediaObserverTimer = null;
+function publishChangedMedia() {
+  clearTimeout(mediaObserverTimer);
+  mediaObserverTimer = setTimeout(() => {
+    const media = collectMediaItems();
+    const signature = JSON.stringify(media.map(({ id, src, type, width, height, duration }) => ({ id, src, type, width, height, duration })));
+    if (signature === lastPublishedMediaSignature) return;
+    lastPublishedMediaSignature = signature;
+    chrome.runtime.sendMessage({ action: 'mediaItemsChanged', media }).catch(() => {});
+  }, 700);
+}
+
+if (document.documentElement && typeof MutationObserver !== 'undefined') {
+  const observer = new MutationObserver(publishChangedMedia);
+  observer.observe(document.documentElement, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'poster'],
+  });
+}
+
 // ── Message Listener ────────────────────────────────────
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.action === 'getPageScanInput') {
@@ -245,10 +304,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       title: document.title.slice(0, 500),
       content: dom.page_text,
       dom,
+      html_snapshot: collectSanitizedHtmlSnapshot(),
     });
   }
   if (msg.action === 'getMediaItems') {
-    sendResponse({ media: collectMediaItems() });
+    const media = collectMediaItems();
+    lastPublishedMediaSignature = JSON.stringify(media.map(({ id, src, type, width, height, duration }) => ({ id, src, type, width, height, duration })));
+    sendResponse({ media });
   }
   if (msg.action === 'getVideoMetadata') {
     const video = getVideoById(msg.id);

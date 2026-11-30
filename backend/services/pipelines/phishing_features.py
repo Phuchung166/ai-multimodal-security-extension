@@ -13,6 +13,9 @@ from urllib.parse import urlsplit
 
 import tldextract
 
+from config import get_settings
+from services.pipelines.public_phishing_feed import lookup_public_url
+
 
 _EXTRACT = tldextract.TLDExtract(suffix_list_urls=())  # bundled PSL only; no network refresh
 _SHORTENERS = {
@@ -176,6 +179,10 @@ def extract_phishing_features(prepared: dict) -> dict:
         "contains_punycode": any(label.startswith("xn--") for label in ascii_labels),
         "brand_match": brand,
     }
+    public_url_feed = lookup_public_url(
+        prepared.get("model_url") or prepared.get("url", ""),
+        get_settings(),
+    )
 
     content = prepared["content_features"]
     title = content["title"]
@@ -234,6 +241,7 @@ def extract_phishing_features(prepared: dict) -> dict:
         "url": prepared["safe_url"],
         "domain": host,
         "url_features": url_features,
+        "public_url_feed": public_url_feed,
         "content_features": {
             "title": title,
             "text_length": content["text_length"],

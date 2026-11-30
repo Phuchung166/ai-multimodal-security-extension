@@ -4,7 +4,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import time
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from schemas.model import NormalizedPrediction, PipelineStatus
 from schemas.model import ScoreType
@@ -78,6 +78,26 @@ def _safe_target(raw: str, base_origin: str) -> tuple[str, str]:
 
 def _provided_metric(metrics: dict, name: str, fallback: int, maximum: int) -> int:
     return _clamp_int(metrics.get(name, fallback), maximum, fallback)
+
+
+def _model_url(request: PhishingRequest, raw_url: str, expected_host: str) -> str:
+    """Keep model-relevant URL structure while removing credentials and secrets."""
+    candidate = str(request.model_url or raw_url).strip()
+    parts = urlsplit(candidate if "://" in candidate else f"https://{candidate}")
+    host = _idna_host(parts.hostname or "")
+    if parts.scheme.lower() not in ("http", "https") or host != expected_host:
+        raise ValueError("model_url must use HTTP(S) and match the scanned page host.")
+    try:
+        port = parts.port
+    except ValueError as error:
+        raise ValueError("model_url port is invalid.") from error
+    authority_host = f"[{host}]" if ":" in host else host
+    default_port = (parts.scheme.lower() == "http" and port == 80) or (parts.scheme.lower() == "https" and port == 443)
+    authority = authority_host + (f":{port}" if port and not default_port else "")
+    sensitive = re.compile(r"(?:token|session|auth|pass|email|phone|otp|secret|api.?key|access.?key|user.?id|verification|code)", re.I)
+    query = [(key, "[redacted]" if sensitive.search(key) else value)
+             for key, value in parse_qsl(parts.query, keep_blank_values=True, max_num_fields=256)]
+    return urlunsplit((parts.scheme.lower(), authority, parts.path or "/", urlencode(query, doseq=True), ""))
 
 
 def prepare_phishing_input(request: PhishingRequest) -> dict:
@@ -177,9 +197,11 @@ def prepare_phishing_input(request: PhishingRequest) -> dict:
     if page_query_metric is not None:
         features["query_parameter_count"] = _clamp_int(page_query_metric, 256)
 
+    model_url = _model_url(request, raw_url, host)
     return {
         "url": safe_url,
         "safe_url": safe_url,
+        "model_url": model_url,
         "domain": host,
         "unicode_domain": original_host,
         "scheme": parts.scheme.lower(),
@@ -239,6 +261,12 @@ async def analyze_phishing_pipeline(request: PhishingRequest) -> PhishingRespons
 
     try:
         adapter = get_phishing_adapter()
+        # Private inference context is consumed by the configured adapter and
+        # is not copied into the API response or the heuristic feature groups.
+        features["_runtime_context"] = {
+            "url": prepared["model_url"],
+            "html": request.html_snapshot or None,
+        }
         prediction = adapter.predict(features)
     except Exception as error:
         prediction = NormalizedPrediction(
@@ -261,7 +289,18 @@ async def analyze_phishing_pipeline(request: PhishingRequest) -> PhishingRespons
     metadata = prediction.metadata if isinstance(prediction.metadata, dict) else {}
     model_meta = metadata.get("model", {}) if isinstance(metadata.get("model", {}), dict) else {}
     model_version = metadata.get("model_version", model_meta.get("version", ""))
-    error = model_meta.get("error") if status in (PipelineStatus.MODEL_NOT_CONFIGURED, PipelineStatus.MODEL_ERROR) else None
+    error = None
+    if status == PipelineStatus.MODEL_NOT_CONFIGURED:
+        error = model_meta.get("error") or "Phishing model is not configured."
+    elif status == PipelineStatus.MODEL_ERROR:
+        error = model_meta.get("error") or "Phishing inference failed."
+    if status == PipelineStatus.PARTIAL:
+        model_rows = metadata.get("model_predictions", [])
+        if isinstance(model_rows, list):
+            completed_count = sum(1 for item in model_rows if isinstance(item, dict)
+                                  and item.get("status") == PipelineStatus.COMPLETED.value
+                                  and item.get("score") is not None)
+            error = f"{completed_count}/{len(model_rows)} configured models returned results; no ensemble score is available."
 
     return PhishingResponse(
         success=status in (PipelineStatus.COMPLETED, PipelineStatus.MOCK),
@@ -307,6 +346,7 @@ async def analyze_phishing_pipeline(request: PhishingRequest) -> PhishingRespons
         rule_indicators=rule_indicators,
         heuristic_analysis=heuristic,
         model_explanation=model_explanation,
+        model_predictions=metadata.get("model_predictions", []) if isinstance(metadata.get("model_predictions", []), list) else [],
         rule_explanation=rule_explanation,
         xai=XAIResult(factors=factors),
         model_version=model_version,

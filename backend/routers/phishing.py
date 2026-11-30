@@ -1,5 +1,5 @@
 """
-DeepGuard AI — Phishing Router
+Phishing API router
 POST /api/v1/phishing/analyze
 """
 import logging

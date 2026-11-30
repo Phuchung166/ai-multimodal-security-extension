@@ -1,5 +1,5 @@
 /* ============================================================
-   DeepGuard AI — Extension Popup Styles v2
+   AI Web — Extension Popup Styles v2
    Layout: Fixed 400×560px, không scroll main view
    ============================================================ */
 
@@ -1038,6 +1038,17 @@ body {
 .scanner-retry { width:100%; border:1px solid var(--border-accent); border-radius:8px; padding:8px; color:var(--text-primary); background:var(--bg-card); cursor:pointer; font-size:10px; }
 .scanner-elapsed { color:var(--text-muted); font-size:9px; font-variant-numeric:tabular-nums; }
 .scanner-start:disabled { opacity:.45; cursor:not-allowed; }
+.scanner-results { display:flex; flex-direction:column; gap:8px; padding:10px; border:1px solid rgba(34,211,238,.28); border-radius:10px; background:rgba(34,211,238,.055); }
+.scanner-results h3 { margin:0; color:var(--text-primary); font-size:12px; }
+.scanner-result-item { display:flex; flex-direction:column; gap:4px; padding:9px; border:1px solid var(--border); border-radius:8px; background:var(--bg-surface); }
+.scanner-result-item > strong:first-child { overflow-wrap:anywhere; font-size:11px; color:var(--text-primary); }
+.scanner-result-item small,.scanner-face-result small { font-size:10px; line-height:1.45; color:var(--text-secondary); overflow-wrap:anywhere; }
+.scanner-result-score { font-size:12px; color:var(--text-primary); }
+.scanner-result-state { font-size:11px; color:var(--amber); }
+.scanner-face-result { display:flex; flex-direction:column; gap:3px; padding:7px; border-left:2px solid var(--indigo); background:var(--bg-elevated); }
+.scanner-face-result > strong { font-size:10px; color:var(--text-primary); }
+.scanner-face-result img { display:block; width:min(100%, 220px); border-radius:6px; }
+.scanner-xai { color:var(--text-secondary); font-size:10px; line-height:1.45; }
 
 /* Focused popup refresh */
 /* Chromium popups need explicit dimensions; viewport-relative sizing can collapse
@@ -1159,6 +1170,16 @@ button:disabled { filter: saturate(.6); }
 .model-label { flex: 0 0 38%; }
 .model-val { min-width: 0; overflow-wrap: anywhere; text-align: right; }
 #backendStatus { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.scanner-tab, html.scanner-tab body { width:100%; height:auto; min-width:0; min-height:100%; }
+html.scanner-tab body { max-width:none; max-height:none; overflow:auto; }
+html.scanner-tab .detail-view { width:min(1100px, 100%); min-height:100vh; height:auto; margin:0 auto; overflow:visible; border-inline:1px solid var(--border); }
+html.scanner-tab .detail-content { overflow:visible; padding:20px; }
+html.scanner-tab .scanner-panel { gap:14px; }
+html.scanner-tab .scanner-list { max-height:40vh; }
+html.scanner-tab .scanner-actions { position:static; margin:0; padding:0; background:transparent; }
+html.scanner-tab .scanner-media-card { min-height:68px; }
+html.scanner-tab .scanner-media-copy strong { white-space:normal; }
+html.scanner-tab .scanner-thumb { width:70px; height:56px; flex-basis:70px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }

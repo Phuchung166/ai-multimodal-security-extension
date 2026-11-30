@@ -29,6 +29,21 @@ class ModelInfo(BaseModel):
     loaded: bool = False
     version: str = "not-configured"
     error: str | None = None
+    model_details: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ModelPrediction(BaseModel):
+    """One model's output inside a configured multi-model branch."""
+
+    model_name: str
+    status: PipelineStatus
+    classification: str | None = None
+    score: float | None = Field(default=None, ge=0, le=100)
+    score_type: ScoreType | None = None
+    confidence: float | None = Field(default=None, ge=0, le=100)
+    model_version: str = ""
+    processing_time_ms: float | None = None
+    error: str | None = None
 
 
 class NormalizedPrediction(BaseModel):

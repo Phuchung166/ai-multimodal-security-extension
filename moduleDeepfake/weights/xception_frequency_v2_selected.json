@@ -1,0 +1,47 @@
+{
+  "format": "ONNX",
+  "runtime": "ONNX Runtime",
+  "provider_checked": "CPUExecutionProvider",
+  "source_weights": "moduleDeepfake/weights/xception_frequency_v2_selected.weights.h5",
+  "source_weights_sha256": "28201f584e5c14ae386b0d5cb40678e4765cc54deed8759b97ab1422ac9d1171",
+  "onnx_model": "moduleDeepfake/weights/xception_frequency_v2_selected.onnx",
+  "onnx_model_sha256": "e231685e1af34c45f0f371f7ccda9df907a497ac1568bd2dbecf25c2ccf88187",
+  "input_name": "cached_rgb_0_255",
+  "input_shape": [
+    1,
+    380,
+    380,
+    3
+  ],
+  "output_name": "Identity:0",
+  "onnx_op_rewrites": [
+    "Erfc -> 1 - Erf",
+    "Log1p -> Log(1 + x)",
+    "Erfc -> 1 - Erf",
+    "Erfc -> 1 - Erf",
+    "Erfc -> 1 - Erf",
+    "Log1p -> Log(1 + x)",
+    "Erfc -> 1 - Erf",
+    "Erfc -> 1 - Erf",
+    "Erfc -> 1 - Erf",
+    "Erfc -> 1 - Erf"
+  ],
+  "frozen_dct_constants": [
+    "xception_frequency_v2_serving_1/dct16_bands_1/MatMul/b:0",
+    "xception_frequency_v2_serving_1/dct16_coefficients_1/MatMul/a:0",
+    "xception_frequency_v2_serving_1/dct8_bands_1/MatMul/b:0",
+    "xception_frequency_v2_serving_1/dct8_coefficients_1/MatMul/a:0"
+  ],
+  "parity_probe": {
+    "seed": 42,
+    "kind": "uniform RGB tensor, not an evaluation image",
+    "keras_score": 0.013881135731935501,
+    "onnx_score": 0.013881206512451172,
+    "max_abs_diff": 7.078051567077637e-08,
+    "tolerance": {
+      "atol": 0.0001,
+      "rtol": 0.0001
+    }
+  },
+  "export_seconds": 11.278
+}

@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 
-def _load(path: str):
+def _load(path: str, options: dict | None = None):
     from config import get_settings
     settings = get_settings()
     for model_dir in (settings.deepfake_model_dir, settings.phishing_model_dir):
@@ -13,21 +13,45 @@ def _load(path: str):
         if parent not in sys.path:
             sys.path.append(parent)
     module_name, class_name = path.rsplit(":", 1)
-    return getattr(import_module(module_name), class_name)
+    adapter_class = getattr(import_module(module_name), class_name)
+    return adapter_class(**(options or {}))
+
+
+def _branch_adapter(branch: str, specifications: list[dict], fallback: str):
+    if not specifications:
+        return _load(fallback)
+
+    from services.model_adapters.ensemble import ModelEnsembleAdapter
+
+    members = []
+    for index, specification in enumerate(specifications, start=1):
+        if not isinstance(specification, dict):
+            raise ValueError(f"{branch.upper()}_MODELS entries must be JSON objects.")
+        adapter_path = specification.get("adapter")
+        if not isinstance(adapter_path, str) or ":" not in adapter_path:
+            raise ValueError(f"{branch.upper()}_MODELS entry {index} needs an adapter='module:Class' value.")
+        name = str(specification.get("name") or f"{branch}_model_{index}").strip()
+        if not name:
+            raise ValueError(f"{branch.upper()}_MODELS entry {index} has an empty name.")
+        options = specification.get("options", {})
+        if not isinstance(options, dict):
+            raise ValueError(f"{branch.upper()}_MODELS entry {name!r} options must be a JSON object.")
+        members.append((name, _load(adapter_path, options)))
+    return ModelEnsembleAdapter(branch, members)
 
 
 @lru_cache(maxsize=1)
 def get_deepfake_adapter():
     from config import get_settings
     settings = get_settings()
-    return _load(settings.deepfake_adapter)()
+    return _branch_adapter("deepfake", settings.deepfake_models, settings.deepfake_adapter)
 
 
 @lru_cache(maxsize=1)
 def get_phishing_adapter():
     from config import get_settings
     settings = get_settings()
-    return _load(settings.phishing_adapter)()
+    return _branch_adapter("phishing", settings.phishing_models, settings.phishing_adapter)
 
 
 def reset_adapters() -> None:

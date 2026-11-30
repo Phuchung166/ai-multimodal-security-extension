@@ -1,5 +1,5 @@
 """
-DeepGuard AI — Deepfake Router
+Deepfake API router
 POST /api/v1/deepfake/analyze
 """
 import logging
