@@ -1,5 +1,5 @@
 /**
- * DeepGuard AI — Service Worker (MV3)
+ * AI Web — Service Worker (MV3)
  * Background process: quản lý tab events, badge, messaging
  */
 

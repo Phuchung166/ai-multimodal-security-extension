@@ -52,7 +52,8 @@ async def analyze(request: FusionRequest) -> FusionResponse:
         media = [MediaItem(id=str(item.get("id", f"media_{i}")), src=str(item.get("src", "")), type="image")
                  for i, item in enumerate(request.media)]
         df_request = DeepfakeRequest(url=request.url, media=media)
-        ph_request = PhishingRequest(url=request.url, content=request.content, dom=request.dom)
+        ph_request = PhishingRequest(url=request.url, model_url=request.model_url,
+                                     content=request.content, html_snapshot=request.html_snapshot, dom=request.dom)
         started = time.perf_counter()
         results = await asyncio.gather(
             analyze_deepfake(df_request), analyze_phishing(ph_request), return_exceptions=True

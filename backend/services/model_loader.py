@@ -1,5 +1,5 @@
 """
-DeepGuard AI — Model Loader
+Model loader
 Tải Keras model đã train từ notebook (Xception / ResNet50 / EfficientNet-B4)
 """
 import logging

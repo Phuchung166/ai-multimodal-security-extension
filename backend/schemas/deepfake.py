@@ -1,9 +1,9 @@
 """
-DeepGuard AI — Pydantic Schemas cho Deepfake module
+Pydantic schemas for the Deepfake module
 """
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing import Literal, Optional
-from schemas.model import PipelineStatus, ScoreType
+from schemas.model import ModelPrediction, PipelineStatus, ScoreType
 from schemas.explanations import ExplanationBundle
 
 
@@ -42,6 +42,7 @@ class VideoAnalysisRequest(BaseModel):
     segment_start_seconds: float = Field(ge=0)
     segment_end_seconds: float = Field(gt=0)
     frames: list[VideoFrameRequest] = Field(min_length=3, max_length=10)
+    client_filter_stats: dict = Field(default_factory=dict)
 
 
 class ScanSessionRequest(BaseModel):
@@ -59,6 +60,17 @@ class XAIResult(BaseModel):
     factors: list[XAIFactor]
 
 
+class FaceFinding(BaseModel):
+    """Model result and explanation artifact for one detected face."""
+
+    face_index: int = Field(ge=1)
+    face_bbox: list[int] = Field(min_length=4, max_length=4)
+    deepfake_score: Optional[float] = Field(default=None, ge=0, le=100)
+    classification: Optional[str] = None
+    artifacts: list[str] = Field(default_factory=list)
+    grad_cam_available: bool = False
+
+
 class FrameFinding(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
@@ -67,6 +79,11 @@ class FrameFinding(BaseModel):
     score: Optional[float] = Field(default=None, ge=0, le=100)
     classification: Optional[str] = None
     model_version: str = ""
+    model_predictions: list[ModelPrediction] = Field(default_factory=list)
+    face_bbox: Optional[list[int]] = None
+    face_count: int = Field(default=0, ge=0)
+    face_findings: list[FaceFinding] = Field(default_factory=list)
+    artifacts: list[str] = Field(default_factory=list)
     explanation: ExplanationBundle = Field(default_factory=ExplanationBundle)
 
 
@@ -81,6 +98,11 @@ class MediaResult(BaseModel):
     status: PipelineStatus = PipelineStatus.COMPLETED
     confidence: Optional[float] = Field(default=None, ge=0, le=100)  # Supplied only when the model returns a real confidence value
     model_version: str
+    model_predictions: list[ModelPrediction] = Field(default_factory=list)
+    face_bbox: Optional[list[int]] = None
+    face_count: int = Field(default=0, ge=0)
+    face_findings: list[FaceFinding] = Field(default_factory=list)
+    client_filter_stats: Optional[dict] = None
     grad_cam_available: bool = False
     artifacts: list[str] = Field(default_factory=list)
     face_detected: bool = True

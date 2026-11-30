@@ -1,8 +1,10 @@
 """
-DeepGuard AI — Backend Configuration
+Backend configuration for the browser extension
 Đọc từ file .env hoặc biến môi trường
 """
-from pydantic import model_validator
+from typing import Any
+
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pathlib import Path
 from functools import lru_cache
@@ -22,14 +24,18 @@ class Settings(BaseSettings):
 
     # ── Model ───────────────────────────────────────────────
     model_weights_dir: Path = Path("./models/weights")
-    active_model: str = "xception"          # Used only by the existing legacy Deepfake adapter
+    active_model: str = "xception_frequency_v2"
     deepfake_threshold: float = 0.5
     deepfake_model_dir: Path = Path(__file__).resolve().parent.parent / "moduleDeepfake"
     phishing_model_dir: Path = Path(__file__).resolve().parent.parent / "modulePhishing"
-    deepfake_model_version: str = "deepfake-unconfigured"
+    deepfake_model_version: str = "xception-frequency-v2-seed42-onnx"
     phishing_model_version: str = "phishing-unconfigured"
     deepfake_adapter: str = "services.model_adapters.deepfake:DeepfakeAdapter"
     phishing_adapter: str = "services.model_adapters.phishing:PhishingAdapter"
+    # Optional per-branch model lists. When present, each configured adapter is
+    # run and reported separately; a mean score remains explicitly uncalibrated.
+    deepfake_models: list[dict[str, Any]] = Field(default_factory=list)
+    phishing_models: list[dict[str, Any]] = Field(default_factory=list)
     mock_adapters: bool = False
     # A fusion strategy is opt-in and must return validation/calibration metadata.
     # Leave disabled until a strategy has been validated against held-out data.
@@ -40,17 +46,20 @@ class Settings(BaseSettings):
     phishing_risk_medium: int = 20
     phishing_risk_high: int = 40
     phishing_risk_critical: int = 70
+    phishing_url_feed_path: Path | None = None
+    phishing_url_feed_max_age_hours: int = 36
     phishing_rule_points: dict[str, int] = {
-        "url_long": 7, "url_very_long": 12, "long_domain": 8, "high_digit_ratio": 8,
-        "many_hyphens": 5, "special_characters": 8, "many_query_parameters": 5,
-        "ip_address": 15, "at_symbol": 18,
-        "many_subdomains": 10, "shortener": 7, "http_only": 3, "unicode_domain": 5,
+        "public_url_feed_match": 100,
+        "url_long": 2, "url_very_long": 5, "long_domain": 2, "high_digit_ratio": 3,
+        "many_hyphens": 2, "special_characters": 2, "many_query_parameters": 2,
+        "ip_address": 8, "at_symbol": 10,
+        "many_subdomains": 3, "shortener": 2, "http_only": 1, "unicode_domain": 3,
         "typosquatting": 22, "homograph": 28, "brand_in_subdomain": 18, "brand_in_domain_label": 15,
-        "keyword_login": 5, "keyword_verification": 7, "keyword_otp": 12,
-        "keyword_banking_payment": 6, "keyword_urgency": 7, "keyword_prize": 8,
-        "password_form": 6, "external_form": 10, "external_sensitive_form": 18,
-        "external_password_form": 25,
-        "cross_domain_refresh": 10, "brand_form_mismatch": 8,
+        "keyword_login": 1, "keyword_verification": 2, "keyword_otp": 3,
+        "keyword_banking_payment": 2, "keyword_urgency": 2, "keyword_prize": 2,
+        "password_form": 2, "external_form": 5, "external_sensitive_form": 12,
+        "external_password_form": 20,
+        "cross_domain_refresh": 5, "brand_form_mismatch": 8,
     }
 
     # ── Server ──────────────────────────────────────────────
@@ -66,6 +75,7 @@ class Settings(BaseSettings):
     # ── Backbone sizes (phải khớp với notebook) ─────────────
     backbone_sizes: dict = {
         "xception": 299,
+        "xception_frequency_v2": 380,
         "resnet50": 224,
         "efficientnet_b4": 380,
         "mobilenetv3_large": 224,
@@ -93,21 +103,49 @@ class Settings(BaseSettings):
             raise ValueError("Phishing risk thresholds must be ordered and within 1..100.")
         if any(not isinstance(value, int) or value < 0 or value > 100 for value in self.phishing_rule_points.values()):
             raise ValueError("Phishing rule points must be integers within 0..100.")
+        if not 1 <= self.phishing_url_feed_max_age_hours <= 168:
+            raise ValueError("Phishing URL feed age must be between 1 and 168 hours.")
         return self
+
+    @property
+    def public_phishing_feed_path(self) -> Path:
+        if self.phishing_url_feed_path is None:
+            return self.phishing_model_dir / "data" / "openphish_community.txt"
+        if self.phishing_url_feed_path.is_absolute():
+            return self.phishing_url_feed_path
+        return (self.phishing_model_dir / self.phishing_url_feed_path).resolve()
 
     @property
     def weights_path(self) -> Path | None:
         """Tìm file weights của active model."""
+        return self.weights_path_for_model(self.active_model)
+
+    def weights_path_for_model(self, model_name: str) -> Path | None:
+        """Find the model-specific weights file in preferred and legacy folders."""
         candidates = [
-            self.deepfake_model_dir / "weights" / f"{self.active_model}_selected.weights.h5",
-            self.deepfake_model_dir / "weights" / f"{self.active_model}.weights.h5",
-            self.model_weights_dir / f"{self.active_model}_selected.weights.h5",
-            self.model_weights_dir / f"{self.active_model}.weights.h5",
+            self.deepfake_model_dir / "weights" / f"{model_name}_selected.weights.h5",
+            self.deepfake_model_dir / "weights" / f"{model_name}.weights.h5",
+            self.model_weights_dir / f"{model_name}_selected.weights.h5",
+            self.model_weights_dir / f"{model_name}.weights.h5",
         ]
         for path in candidates:
             if path.is_file():
                 return path
         return None
+
+    def onnx_model_path_for_model(self, model_name: str) -> Path | None:
+        """Find the standalone ONNX artifact used for server inference."""
+        candidates = [
+            self.deepfake_model_dir / "weights" / f"{model_name}_selected.onnx",
+            self.deepfake_model_dir / "weights" / f"{model_name}.onnx",
+            self.model_weights_dir / f"{model_name}_selected.onnx",
+            self.model_weights_dir / f"{model_name}.onnx",
+        ]
+        return next((path for path in candidates if path.is_file()), None)
+
+    @property
+    def onnx_model_path(self) -> Path | None:
+        return self.onnx_model_path_for_model(self.active_model)
 
     @property
     def deepfake_weights_path(self) -> Path | None:
@@ -116,6 +154,9 @@ class Settings(BaseSettings):
     @property
     def model_input_size(self) -> int:
         return self.backbone_sizes.get(self.active_model, 299)
+
+    def model_input_size_for_model(self, model_name: str) -> int:
+        return self.backbone_sizes.get(model_name, 299)
 
     @property
     def cors_origins(self) -> list[str]:

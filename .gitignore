@@ -30,6 +30,10 @@ htmlcov/
 *.safetensors
 *.pkl
 *.joblib
+/extension/vendor/onnxruntime-web-1.31.1.tgz
+!/extension/vendor/face_detection_yunet_2026may.onnx
+/modulePhishing/data/openphish_community.txt
+/modulePhishing/data/openphish_community.txt.meta.json
 /backend/models/weights/*
 !/backend/models/weights/PLACE_WEIGHTS_HERE.txt
 
