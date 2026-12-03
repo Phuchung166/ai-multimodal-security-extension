@@ -1405,7 +1405,7 @@ function renderMediaScanner(message = '') {
     const searchText = `${item.alt || ''} ${item.src || ''} ${item.id}`.toLowerCase();
     return `<div class="scanner-media-entry"><label class="scanner-media-card ${selected ? 'selected' : ''}" data-search="${escapeHtml(searchText)}">
       <input type="checkbox" data-media-id="${escapeHtml(item.id)}" ${selected ? 'checked' : ''} ${(State.isScanning || item.type === 'video_embed') ? 'disabled' : ''} />
-      <span class="scanner-thumb">${thumb}</span><span class="scanner-media-copy"><strong title="${escapeHtml(mediaName)}">${escapeHtml(getCompactMediaName(mediaName))}</strong><small>${escapeHtml(MEDIA_STATUS_LABELS[itemStatus] || 'Sẵn sàng')} · ${escapeHtml(dimensions)} · ${status}</small>${imageRegion ? '<small class="scanner-region-state">Đang chọn quét vùng ảnh</small>' : ''}${resultMeta ? `<small>${escapeHtml(resultMeta)}</small>` : ''}</span>
+      <span class="scanner-thumb">${thumb}</span><span class="scanner-media-copy"><strong title="${escapeHtml(mediaName)}">${escapeHtml(getCompactMediaName(mediaName))}</strong><small>${escapeHtml(MEDIA_STATUS_LABELS[itemStatus] || 'Sẵn sàng')} · ${escapeHtml(dimensions)} · ${status}</small>${imageRegion ? '<small class="scanner-region-state">Đã khoanh vùng · chỉ phần này được gửi</small>' : ''}${resultMeta ? `<small>${escapeHtml(resultMeta)}</small>` : ''}</span>
     </label>${item.type === 'image' ? `<button type="button" class="scanner-crop-button" data-crop-media-id="${escapeHtml(item.id)}" ${State.isScanning ? 'disabled' : ''}>${imageRegion ? 'Sửa vùng' : 'Chọn vùng'}</button>` : ''}</div>`;
   }).join('');
   const completedResults = activeItems.map(item => ({ item, result: State.mediaResults.get(item.id) }))
