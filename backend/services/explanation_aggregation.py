@@ -57,16 +57,16 @@ def normalize_model_explanation(
 ) -> ExplanationBundle:
     if pipeline_status == PipelineStatus.MODEL_NOT_CONFIGURED:
         return ExplanationBundle(status=ExplanationStatus.MODEL_NOT_CONFIGURED,
-                                 message="Model explanation is unavailable because the model is not configured.")
+                                 message="Chưa thể giải thích vì mô hình AI chưa được cấu hình hoặc nạp.")
     if pipeline_status == PipelineStatus.MODEL_ERROR:
         return ExplanationBundle(status=ExplanationStatus.ERROR,
-                                 message="Model explanation is unavailable because inference failed.")
+                                 message="Chưa thể giải thích vì quá trình suy luận mô hình gặp lỗi.")
     if pipeline_status != PipelineStatus.COMPLETED:
         return ExplanationBundle(status=ExplanationStatus.NOT_AVAILABLE,
-                                 message="No completed model prediction is available for explanation.")
+                                 message="Chưa có dự đoán hoàn chỉnh để tạo giải thích.")
     if not isinstance(entries, list) or not entries:
         return ExplanationBundle(status=ExplanationStatus.NOT_AVAILABLE,
-                                 message="The model returned no explanation evidence.")
+                                 message="Mô hình chưa trả về bằng chứng giải thích.")
 
     explanations: list[ExplanationItem] = []
     invalid_count = 0
@@ -122,11 +122,11 @@ def normalize_model_explanation(
         ))
     if not explanations:
         return ExplanationBundle(status=ExplanationStatus.NOT_AVAILABLE,
-                                 message="The model returned no usable evidence-backed explanations.")
+                                 message="Mô hình không trả về bằng chứng giải thích hợp lệ.")
     return ExplanationBundle(
         status=ExplanationStatus.PARTIAL if invalid_count else ExplanationStatus.AVAILABLE,
         method=resolved_method, items=explanations,
-        message="Some adapter explanation entries were omitted because they lacked safe, usable evidence." if invalid_count else None,
+        message="Một số mục giải thích đã bị bỏ qua do thiếu bằng chứng hợp lệ hoặc chứa thông tin nhạy cảm." if invalid_count else None,
     )
 
 
@@ -139,10 +139,10 @@ def rule_indicators_to_explanation(indicators: list[Any]) -> ExplanationBundle:
     ) for item in indicators]
     return ExplanationBundle(
         status=ExplanationStatus.AVAILABLE if items else ExplanationStatus.NOT_AVAILABLE,
-        method="Transparent provisional rule indicators" if items else None,
+        method="Các chỉ báo quy tắc minh bạch" if items else None,
         items=items,
-        message=None if items else "No configured heuristic rule matched the observed metadata.",
-        limitations=["Rule indicators are heuristic evidence, not a model prediction or probability."],
+        message=None if items else "Không phát hiện dấu hiệu nào khớp với bộ quy tắc cơ bản.",
+        limitations=["Các chỉ báo quy tắc là dấu hiệu tham khảo theo luật, không phải dự đoán hay xác suất từ mô hình AI."],
     )
 
 
@@ -165,5 +165,5 @@ def aggregate_explanations(bundles: list[ExplanationBundle]) -> ExplanationBundl
     return ExplanationBundle(
         status=status, method="; ".join(methods) if methods else None,
         items=items[:100], limitations=limitations,
-        message="Some branch explanations are unavailable." if status == ExplanationStatus.PARTIAL else None,
+        message="Một số nhánh chưa có thông tin giải thích đầy đủ." if status == ExplanationStatus.PARTIAL else None,
     )

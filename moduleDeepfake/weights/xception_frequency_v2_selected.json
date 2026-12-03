@@ -2,9 +2,9 @@
   "format": "ONNX",
   "runtime": "ONNX Runtime",
   "provider_checked": "CPUExecutionProvider",
-  "source_weights": "moduleDeepfake/weights/xception_frequency_v2_selected.weights.h5",
+  "source_weights": "moduleDeepfake\\weights\\xception_frequency_v2_selected.weights.h5",
   "source_weights_sha256": "28201f584e5c14ae386b0d5cb40678e4765cc54deed8759b97ab1422ac9d1171",
-  "onnx_model": "moduleDeepfake/weights/xception_frequency_v2_selected.onnx",
+  "onnx_model": "moduleDeepfake\\weights\\xception_frequency_v2_selected.onnx",
   "onnx_model_sha256": "e231685e1af34c45f0f371f7ccda9df907a497ac1568bd2dbecf25c2ccf88187",
   "input_name": "cached_rgb_0_255",
   "input_shape": [

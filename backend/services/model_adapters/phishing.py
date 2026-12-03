@@ -124,9 +124,17 @@ class PhishingAdapter:
     @staticmethod
     def _feature_name(feature: str) -> str:
         kind, _, value = feature.partition(":")
-        labels = {"url": "URL", "word": "Văn bản trang", "char": "Mẫu ký tự", "dom": "Cấu trúc DOM"}
+        labels = {
+            "url": "Cụm ký tự trong địa chỉ web",
+            "word": "Từ ngữ trên trang",
+            "char": "Mẫu ký tự URL/nội dung",
+            "dom": "Cấu trúc trang (DOM)",
+            "num": "Chỉ số cấu trúc",
+            "url_num": "Chỉ số địa chỉ web",
+        }
         value = " ".join(value.split())[:80]
-        return f"{labels.get(kind, 'Đặc trưng')} · {value or feature[:80]}"
+        prefix = labels.get(kind, "Đặc trưng")
+        return f'{prefix}: "{value}"' if value else (feature[:80] or prefix)
 
     def predict(self, features: dict) -> NormalizedPrediction:
         started = time.perf_counter()
@@ -153,14 +161,23 @@ class PhishingAdapter:
             explanations = []
             for index, item in enumerate(contributions.get("features", [])):
                 value = float(item.get("contribution", 0.0))
+                abs_val = abs(value)
+                strength = "mạnh" if abs_val >= 0.5 else "đáng kể" if abs_val >= 0.2 else "nhẹ"
+                direction_note = (
+                    f"Kéo đánh giá về hướng đáng ngờ/lừa đảo ở mức {strength} (độ ảnh hưởng {value:+.3f})."
+                    if value >= 0
+                    else f"Ủng hộ khả năng trang bình thường ở mức {strength} (độ ảnh hưởng {value:+.3f})."
+                )
                 feature_name = self._feature_name(str(item.get("feature", "")))
                 explanations.append({
                     "id": f"phishing_linear_{index}",
                     "name": feature_name,
-                    "evidence": [f"Đặc trưng này đóng góp {value:+.3f} vào logit thô của bộ phân loại tuyến tính."],
+                    "evidence": [direction_note],
                     "contribution": value,
+                    "direction": "positive" if value >= 0 else "negative",
+                    "severity": "high" if value >= 0.35 else "medium" if value >= 0.1 else "low",
                     "contribution_scale": "raw_logit",
-                    "method": contributions.get("method", "exact linear raw-logit contributions"),
+                    "method": contributions.get("method", "đóng góp tuyến tính của từng đặc trưng"),
                 })
             return NormalizedPrediction(
                 status=PipelineStatus.COMPLETED,

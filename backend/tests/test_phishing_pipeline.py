@@ -74,8 +74,8 @@ class PhishingFeatureTests(unittest.TestCase):
         many_queries = extract("https://example.com/?" + "&".join(f"k{i}=v" for i in range(8)))
         long_indicators, _ = score_phishing_rules(long_domain, get_settings())
         query_indicators, _ = score_phishing_rules(many_queries, get_settings())
-        self.assertIn("Hostname length", long_indicators[0].evidence[0])
-        self.assertTrue(any("query parameters" in item for item in query_indicators[0].evidence))
+        self.assertIn("Tên miền dài", long_indicators[0].evidence[0])
+        self.assertTrue(any("tham số truy vấn" in item for item in query_indicators[0].evidence))
 
     def test_content_categories_and_ordinary_keyword(self):
         lure = extract(
@@ -96,7 +96,7 @@ class PhishingFeatureTests(unittest.TestCase):
         features = extract("http://192.0.2.1/")
         settings = SimpleNamespace(
             phishing_risk_medium=3, phishing_risk_high=5, phishing_risk_critical=7,
-            phishing_rule_points={"ip_address": 4},
+            phishing_rule_points={"ip_address": 6},
         )
         indicators, assessment = score_phishing_rules(features, settings)
         self.assertEqual(assessment.score, sum(item.points for item in indicators))

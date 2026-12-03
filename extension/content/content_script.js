@@ -4,6 +4,22 @@
  * Chạy trong context của trang web (isolated world)
  */
 
+function extractMediaLabel(el) {
+  if (!el) return '';
+  const candidates = [
+    el.getAttribute?.('alt'),
+    el.getAttribute?.('aria-label'),
+    el.getAttribute?.('title'),
+    el.dataset?.title,
+    el.closest?.('figure')?.querySelector?.('figcaption')?.innerText,
+  ];
+  for (const raw of candidates) {
+    const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (cleaned && !/^(?:https?:)?\/\//i.test(cleaned)) return cleaned.slice(0, 120);
+  }
+  return '';
+}
+
 // ── Thu thập Media Items ────────────────────────────────
 function collectMediaItems() {
   const media = [];
@@ -29,7 +45,7 @@ function collectMediaItems() {
         type: 'image',
         width: img.naturalWidth || width,
         height: img.naturalHeight || height,
-        alt: img.alt || '',
+        alt: extractMediaLabel(img),
         loaded: img.complete && img.naturalWidth > 0,
       });
     }
@@ -40,8 +56,9 @@ function collectMediaItems() {
     const sources = Array.from(vid.querySelectorAll('source')).map(source => source.src).filter(Boolean);
     media.push({
       id: `vid_${i}`,
-      src: vid.currentSrc || vid.src,
+      src: vid.currentSrc || vid.src || sources[0] || '',
       thumbnail: vid.poster || '',
+      title: extractMediaLabel(vid),
       type: 'video',
       duration: Number.isFinite(vid.duration) ? vid.duration : null,
       sources,
@@ -55,6 +72,7 @@ function collectMediaItems() {
       media.push({
         id: `iframe_${i}`,
         src,
+        title: extractMediaLabel(frame),
         type: 'video_embed',
       });
     }
@@ -150,6 +168,7 @@ function readVideoMetadata(id) {
   return {
     duration: Number.isFinite(video.duration) ? video.duration : null,
     thumbnail: video.poster || '',
+    title: extractMediaLabel(video),
     src: video.currentSrc || video.src || Array.from(video.querySelectorAll('source')).map(source => source.src).find(Boolean) || '',
     width: video.videoWidth,
     height: video.videoHeight,
@@ -340,11 +359,122 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.action === 'getDomFeatures') {
     sendResponse({ dom: collectDomFeatures() });
   }
+  if (msg.action === 'showWarningBanner') {
+    renderFloatingWarningBanner(msg.payload || {});
+    sendResponse({ ok: true });
+  }
+  if (msg.action === 'hideWarningBanner') {
+    removeFloatingWarningBanner();
+    sendResponse({ ok: true });
+  }
   return true;
 });
 
-// ── Inject floating badge (optional) ───────────────────
-// Hiển thị badge nhỏ trên góc trang khi có kết quả
-chrome.storage.local.get(`result_${document.title}`, () => {
-  // Placeholder: sau này inject floating badge nếu cần
-});
+const WARNING_BANNER_HOST_ID = 'ai-web-guard-banner-host';
+
+function removeFloatingWarningBanner() {
+  document.getElementById(WARNING_BANNER_HOST_ID)?.remove();
+}
+
+function renderFloatingWarningBanner(payload = {}) {
+  removeFloatingWarningBanner();
+  const rootTarget = document.documentElement || document.body;
+  if (!rootTarget) return;
+
+  const host = document.createElement('div');
+  host.id = WARNING_BANNER_HOST_ID;
+  host.style.cssText = 'all:initial;position:fixed;top:16px;right:16px;z-index:2147483647;max-width:360px;width:calc(100vw - 32px);';
+
+  const shadow = host.attachShadow({ mode: 'closed' });
+  const style = document.createElement('style');
+  style.textContent = `
+    .card {
+      font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      background: #fff5f5;
+      color: #2f1417;
+      border: 1px solid #efb8be;
+      border-left: 4px solid #c33d4b;
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: 0 14px 32px rgba(28, 12, 16, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      line-height: 1.45;
+    }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+      background: #c33d4b; color: #fff; font-size: 12px; font-weight: 800;
+    }
+    .title { font-size: 13px; font-weight: 700; color: #8c232f; }
+    .close-btn {
+      border: 1px solid #e6c0c5; background: #fff; color: #7a3a41;
+      border-radius: 7px; width: 24px; height: 24px; cursor: pointer;
+      font-size: 12px; line-height: 1; flex-shrink: 0;
+    }
+    .close-btn:hover { background: #fdebed; }
+    .meta { font-size: 11px; color: #6e353b; font-weight: 600; word-break: break-word; }
+    .summary { font-size: 12px; color: #3f1d21; margin: 0; }
+    .actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .ack-btn {
+      border: none; background: #c33d4b; color: #fff;
+      border-radius: 8px; padding: 6px 12px; font-size: 11px; font-weight: 600;
+      cursor: pointer;
+    }
+    .ack-btn:hover { background: #a8323e; }
+  `;
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.setAttribute('role', 'alert');
+
+  const head = document.createElement('div');
+  head.className = 'head';
+
+  const titleWrap = document.createElement('div');
+  titleWrap.className = 'title-wrap';
+  const badge = document.createElement('span');
+  badge.className = 'badge';
+  badge.textContent = '!';
+  const title = document.createElement('span');
+  title.className = 'title';
+  title.textContent = payload.title || 'Cảnh báo rủi ro trang web';
+  titleWrap.append(badge, title);
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'close-btn';
+  closeBtn.setAttribute('aria-label', 'Đóng cảnh báo');
+  closeBtn.textContent = '✕';
+  closeBtn.addEventListener('click', removeFloatingWarningBanner);
+  head.append(titleWrap, closeBtn);
+
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  const parts = [];
+  if (payload.domain) parts.push(`Tên miền: ${payload.domain}`);
+  if (payload.scoreText) parts.push(`Điểm rủi ro: ${payload.scoreText}`);
+  meta.textContent = parts.join(' · ');
+
+  const summary = document.createElement('p');
+  summary.className = 'summary';
+  summary.textContent = payload.summary || 'Trang web này có dấu hiệu rủi ro cao. Hãy kiểm tra kỹ trước khi nhập thông tin nhạy cảm.';
+
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  const ackBtn = document.createElement('button');
+  ackBtn.type = 'button';
+  ackBtn.className = 'ack-btn';
+  ackBtn.textContent = 'Đã hiểu';
+  ackBtn.addEventListener('click', removeFloatingWarningBanner);
+  actions.appendChild(ackBtn);
+
+  card.append(head);
+  if (parts.length) card.append(meta);
+  card.append(summary, actions);
+  shadow.append(style, card);
+  rootTarget.appendChild(host);
+}

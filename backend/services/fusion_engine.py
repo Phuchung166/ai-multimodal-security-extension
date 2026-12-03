@@ -104,37 +104,37 @@ class FusionEngine:
         score_available = combined_result is not None
         if score_available:
             assessment_status = "VALIDATED"
-            assessment_summary = "A validated fusion strategy produced a calibrated overall assessment."
+            assessment_summary = "Chiến lược tổng hợp đã kiểm định tạo ra đánh giá rủi ro hiệu chuẩn."
         elif len(usable) == 2 and validation_status == "UNVALIDATED":
             assessment_status = "UNVALIDATED"
-            assessment_summary = "Both models returned results, but the configured fusion strategy has not passed validation and calibration requirements."
+            assessment_summary = "Cả hai nhánh đều có kết quả, nhưng chiến lược gộp điểm chưa qua kiểm định hiệu chuẩn nên vẫn giữ điểm tách riêng."
         elif len(usable) == 2 and validation_status == "STRATEGY_ERROR":
             assessment_status = "UNAVAILABLE"
-            assessment_summary = "Both model results are available, but the configured fusion strategy could not run."
+            assessment_summary = "Cả hai nhánh đều có kết quả nhưng không thể chạy chiến lược gộp điểm."
         elif len(usable) == 2:
             assessment_status = "UNVALIDATED"
-            assessment_summary = "Both model results are available, but no validated fusion strategy is configured."
+            assessment_summary = "Cả hai nhánh đều đã phân tích xong; kết quả được hiển thị riêng từng phần."
         elif operational_status == PipelineStatus.PROCESSING:
             assessment_status = "PROCESSING"
-            assessment_summary = "One or more branches are still processing. No overall score is available yet."
+            assessment_summary = "Một hoặc nhiều nhánh đang được xử lý."
         elif usable:
             assessment_status = "PARTIAL"
-            assessment_summary = "Only one valid model branch is available; no overall risk score was calculated."
+            assessment_summary = "Chỉ có một nhánh trả về kết quả mô hình hợp lệ; không tính điểm tổng hợp."
         elif operational_status == PipelineStatus.NO_DATA:
             assessment_status = "NO_DATA"
-            assessment_summary = "No usable input was available for a fusion assessment."
+            assessment_summary = "Chưa có dữ liệu hợp lệ để thực hiện đánh giá tổng hợp."
         elif operational_status == PipelineStatus.CANCELLED:
             assessment_status = "CANCELLED"
-            assessment_summary = "The scan was cancelled before a fusion assessment could be completed."
+            assessment_summary = "Lượt quét đã bị hủy trước khi hoàn tất."
         elif operational_status == PipelineStatus.MODEL_NOT_CONFIGURED:
             assessment_status = "MODEL_NOT_CONFIGURED"
-            assessment_summary = "The model branches are not configured. No overall risk assessment was made."
+            assessment_summary = "Các mô hình phân tích chưa được nạp hoặc cấu hình."
         elif operational_status == PipelineStatus.MOCK:
             assessment_status = "MOCK"
-            assessment_summary = "Mock adapter output is for integration checks and cannot produce an overall risk assessment."
+            assessment_summary = "Đầu ra giả lập chỉ dùng để kiểm thử tích hợp, không phải đánh giá thật."
         else:
             assessment_status = "ERROR"
-            assessment_summary = "No valid model output is available because a branch failed."
+            assessment_summary = "Không có kết quả tổng hợp hợp lệ do một nhánh gặp lỗi phân tích."
 
         indicator_items: list[CombinedIndicator] = []
         branch_summaries: dict[str, BranchSummary] = {}
@@ -211,19 +211,20 @@ class FusionEngine:
             overall_status = assessment_status
             overall_summary = assessment_summary
         if not recommendations:
-            recommendations.append("Review the available branch findings; no overall safety conclusion is available.")
+            recommendations.append("Hãy xem chi tiết kết quả từng nhánh bên dưới; chưa có kết luận tổng hợp chung.")
         recommendations = list(dict.fromkeys(recommendations))[:20]
         missing_information = []
+        branch_names_vi = {"deepfake": "Ảnh & video", "phishing": "Trang web"}
         for name in missing:
-            missing_information.append(f"{name} branch status: {branches[name].status.value}.")
+            missing_information.append(f"Nhánh {branch_names_vi.get(name, name)}: trạng thái {branches[name].status.value}.")
         if len(usable) == 2 and not score_available:
             missing_information.append(
-                "A fusion score requires a configured strategy validated on a named dataset with an explicit calibration method."
+                "Điểm gộp tổng hợp chỉ bật khi có chiến lược đã kiểm định và hiệu chuẩn trên tập dữ liệu ghép cặp."
             )
         if self.configuration_error:
             missing_information.append(self.configuration_error)
         elif not self.strategy:
-            missing_information.append("No fusion strategy is configured; branch results remain separate.")
+            missing_information.append("Chế độ gộp điểm đang tắt; kết quả hai nhánh được giữ riêng.")
 
         if indicator_items or score_available:
             fusion_explanation_status = ExplanationStatus.AVAILABLE
@@ -240,7 +241,7 @@ class FusionEngine:
             method=(f"Validated strategy: {self.strategy_name}" if score_available else "EVIDENCE_AGGREGATION_ONLY"),
             branches=branch_summaries, combined_indicators=indicator_items[:100],
             missing_information=missing_information,
-            limitations=([] if score_available else ["Branch scores use their own model scales and have not been fused into a calibrated overall score."]),
+            limitations=([] if score_available else ["Điểm của mỗi mô hình dùng thang đo riêng và chưa được gộp thành điểm chung."]),
             recommendations=recommendations,
         )
         recommendation = assessment_summary

@@ -57,7 +57,8 @@ class ExtensionPackageTests(unittest.TestCase):
     def test_client_runtime_assets_exist(self):
         required = [
             "vendor/ort/ort.min.js",
-            "vendor/ort/ort-wasm-simd-threaded.wasm",
+            "vendor/ort/ort-wasm-simd-threaded.jsep.mjs",
+            "vendor/ort/ort-wasm-simd-threaded.jsep.wasm",
             "vendor/face_detection_yunet_2026may.onnx",
         ]
         for relative_path in required:

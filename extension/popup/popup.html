@@ -25,7 +25,7 @@
       </div>
       <div class="logo-text">
         <div class="brand-line"><span class="logo-name">AI Web</span><span class="logo-badge">Beta</span></div>
-        <span class="logo-subtitle">AI Web Protection</span>
+        <span class="logo-subtitle">Lướt web an tâm hơn</span>
       </div>
     </div>
     <button class="icon-btn" id="settingsBtn" title="Cài đặt" aria-label="Mở cài đặt">
@@ -58,7 +58,7 @@
       <div class="risk-inner">
 
         <!-- Left: Score Circle -->
-        <div class="risk-score-circle" id="riskCircle">
+        <div class="risk-score-circle" id="riskCircle" role="img" aria-label="Điểm rủi ro tổng hợp trên 100">
           <!-- SVG ring sẽ inject qua JS -->
           <svg viewBox="0 0 86 86" id="ringsvg">
             <circle cx="43" cy="43" r="38" fill="none" stroke="#22223a" stroke-width="6"/>
@@ -90,14 +90,14 @@
             </defs>
           </svg>
           <span class="risk-score-num" id="gaugeValue">--</span>
-          <span class="risk-score-max">/ 100</span>
+          <span class="risk-score-max" id="gaugeMax">/ 100</span>
         </div>
 
         <!-- Right: Labels + sub-score bars -->
         <div class="risk-info">
           <div class="risk-label-row">
-            <span class="risk-title">Đánh giá an ninh</span>
-            <span class="risk-badge" id="riskBadge">Chưa quét</span>
+            <span class="risk-title">Mức độ rủi ro</span>
+            <span class="risk-badge" id="riskBadge" aria-live="polite">Chưa kiểm tra</span>
           </div>
 
           <div class="sub-scores">
@@ -108,7 +108,7 @@
                   <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2.5" style="vertical-align:middle;margin-right:3px">
                     <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>
                   </svg>
-                  Deepfake · điểm model
+                  Ảnh & video
                 </span>
                 <span class="sub-score-val score-safe" id="deepfakeSubVal">--</span>
               </div>
@@ -125,7 +125,7 @@
                     <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
                     <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
                   </svg>
-                  Phishing · điểm model
+                  Trang web
                 </span>
                 <span class="sub-score-val score-safe" id="phishingSubVal">--</span>
               </div>
@@ -135,10 +135,12 @@
             </div>
           </div>
 
+          <p class="score-hint">Điểm giúp tham khảo, không phải lúc nào cũng là xác suất.</p>
+
           <!-- Status line -->
           <div class="risk-status-row">
             <div class="status-dot idle" id="riskStatusDot"></div>
-            <span id="riskStatusText">Chọn chế độ để bắt đầu phân tích</span>
+            <span id="riskStatusText" aria-live="polite">Chọn nội dung cần kiểm tra để bắt đầu</span>
           </div>
         </div>
 
@@ -146,16 +148,16 @@
     </div>
 
     <!-- ===== SCAN BUTTON ===== -->
-    <div class="scan-mode-heading"><span>Chế độ quét</span><small>Chọn phạm vi phân tích</small></div>
+    <div class="scan-mode-heading"><span>Bạn muốn kiểm tra gì?</span><small>Chọn một mục</small></div>
     <div class="scan-mode-actions" role="group" aria-label="Chọn chế độ quét">
       <button type="button" class="scan-mode selected" id="fullScanMode" data-mode="full" aria-pressed="true">
-        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6l-8-3Z"/><path d="m8.5 12 2.3 2.3 4.8-5"/></svg></span><span class="mode-copy"><strong>Toàn diện</strong><small>Website + media</small></span>
+        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6l-8-3Z"/><path d="m8.5 12 2.3 2.3 4.8-5"/></svg></span><span class="mode-copy"><strong>Tất cả</strong><small>Trang + ảnh/video</small></span>
       </button>
       <button type="button" class="scan-mode" id="phishingScanMode" data-mode="phishing" aria-pressed="false">
-        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span><span class="mode-copy"><strong>Phishing</strong><small>URL + nội dung</small></span>
+        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span><span class="mode-copy"><strong>Trang web</strong><small>Tìm dấu hiệu lừa đảo</small></span>
       </button>
       <button type="button" class="scan-mode" id="deepfakeScanMode" data-mode="deepfake" aria-pressed="false">
-        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg></span><span class="mode-copy"><strong>Deepfake</strong><small>Chọn ảnh/video</small></span>
+        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg></span><span class="mode-copy"><strong>Ảnh/video</strong><small>Tìm dấu hiệu giả</small></span>
       </button>
     </div>
     <button class="scan-btn" id="scanBtn">
@@ -179,8 +181,8 @@
             </svg>
           </div>
           <div class="module-info">
-            <span class="module-name">Deepfake</span>
-            <span class="module-desc">Ảnh & Video</span>
+            <span class="module-name">Ảnh & video</span>
+            <span class="module-desc">Dấu hiệu hình ảnh giả</span>
           </div>
           <div class="module-status" id="deepfakeStatus">
             <div class="status-dot idle"></div>
@@ -207,8 +209,8 @@
             </svg>
           </div>
           <div class="module-info">
-            <span class="module-name">Phishing</span>
-            <span class="module-desc">URL & Nội dung</span>
+            <span class="module-name">Trang web</span>
+            <span class="module-desc">Dấu hiệu trang lừa đảo</span>
           </div>
           <div class="module-status" id="phishingStatus">
             <div class="status-dot idle"></div>
@@ -235,7 +237,7 @@
           <line x1="12" y1="8" x2="12" y2="12"/>
           <line x1="12" y1="16" x2="12.01" y2="16"/>
         </svg>
-        Giải thích AI (XAI)
+        Vì sao có kết quả này?
       </div>
       <div class="xai-factors" id="xaiFactors"></div>
     </div>
@@ -244,9 +246,9 @@
     <div class="footer-status">
       <div class="model-info">
         <div class="model-dot" id="backendDot"></div>
-        <span id="backendStatus">Backend: Chưa kết nối</span>
+        <span id="backendStatus">Đang kiểm tra kết nối…</span>
       </div>
-      <span class="version-tag">v1.0.0</span>
+      <span class="version-tag">Phiên bản 1.0.0</span>
     </div>
 
   </main>
@@ -260,7 +262,11 @@
         </svg>
         Quay lại
       </button>
-      <h2 class="detail-title">Phân tích Deepfake</h2>
+      <h2 class="detail-title">Kiểm tra ảnh & video</h2>
+    </div>
+    <div class="deepfake-subtabs" id="deepfakeSubtabs" style="display:none">
+      <button type="button" class="deepfake-subtab active" id="dfTabScanner" data-df-tab="scanner">Chọn ảnh/video</button>
+      <button type="button" class="deepfake-subtab" id="dfTabReport" data-df-tab="report">Kết quả quét trang</button>
     </div>
     <div class="detail-content" id="deepfakeDetailContent"></div>
   </div>
@@ -274,7 +280,7 @@
         </svg>
         Quay lại
       </button>
-      <h2 class="detail-title">Phân tích Phishing</h2>
+      <h2 class="detail-title">Kiểm tra trang web</h2>
     </div>
     <div class="detail-content" id="phishingDetailContent"></div>
   </div>
@@ -293,9 +299,10 @@
     <div class="detail-content">
 
       <div class="settings-section">
-        <h3 class="settings-group-title">Kết nối Backend</h3>
+        <h3 class="settings-group-title">Kết nối dịch vụ</h3>
+        <p class="settings-help">Địa chỉ máy chủ phân tích. Nếu bạn không tự cài máy chủ, hãy giữ nguyên giá trị mặc định.</p>
         <div class="setting-item">
-          <label class="setting-label" for="apiEndpoint">Địa chỉ API</label>
+          <label class="setting-label" for="apiEndpoint">Địa chỉ dịch vụ phân tích</label>
           <input type="text" class="setting-input" id="apiEndpoint" placeholder="http://localhost:8000" />
         </div>
         <button class="test-conn-btn" id="testConnBtn">Kiểm tra kết nối</button>
@@ -303,11 +310,11 @@
       </div>
 
       <div class="settings-section">
-        <h3 class="settings-group-title">Modules AI</h3>
+        <h3 class="settings-group-title">Tính năng kiểm tra</h3>
         <div class="toggle-item">
           <div class="toggle-info">
-            <span class="toggle-name">Phát hiện Deepfake</span>
-            <span class="toggle-desc">Phân tích hình ảnh & video</span>
+            <span class="toggle-name">Kiểm tra ảnh & video</span>
+            <span class="toggle-desc">Tìm dấu hiệu hình ảnh bị chỉnh sửa</span>
           </div>
           <label class="toggle-switch">
             <input type="checkbox" id="toggleDeepfake" checked />
@@ -316,8 +323,8 @@
         </div>
         <div class="toggle-item">
           <div class="toggle-info">
-            <span class="toggle-name">Phát hiện Phishing</span>
-            <span class="toggle-desc">Phân tích URL & nội dung</span>
+            <span class="toggle-name">Kiểm tra trang web</span>
+            <span class="toggle-desc">Tìm dấu hiệu trang giả mạo hoặc lừa đảo</span>
           </div>
           <label class="toggle-switch">
             <input type="checkbox" id="togglePhishing" checked />
@@ -326,18 +333,19 @@
         </div>
         <div class="toggle-item">
           <div class="toggle-info">
-            <span class="toggle-name">Tự động quét</span>
-            <span class="toggle-desc">Quét khi mở trang mới</span>
+            <span class="toggle-name">Tự động kiểm tra trang mới</span>
+            <span class="toggle-desc">Tự chạy kiểm tra khi bạn mở một trang</span>
           </div>
           <label class="toggle-switch">
             <input type="checkbox" id="toggleAutoScan" />
             <span class="toggle-slider"></span>
           </label>
+          <span class="setting-unavailable">Sắp có</span>
         </div>
         <div class="toggle-item">
           <div class="toggle-info">
-            <span class="toggle-name">Giải thích kết quả (XAI)</span>
-            <span class="toggle-desc">Hiển thị phân tích AI</span>
+            <span class="toggle-name">Hiển thị lý do</span>
+            <span class="toggle-desc">Cho biết những dấu hiệu ảnh hưởng đến kết quả</span>
           </div>
           <label class="toggle-switch">
             <input type="checkbox" id="toggleXai" checked />
@@ -348,6 +356,7 @@
 
       <div class="settings-section">
         <h3 class="settings-group-title">Ngưỡng cảnh báo</h3>
+        <p class="settings-help">Điều chỉnh mức điểm để hiển thị cảnh báo. Tùy chọn này áp dụng khi có điểm rủi ro phù hợp.</p>
         <div class="setting-item">
           <label class="setting-label">
             Cảnh báo khi rủi ro ≥
@@ -358,15 +367,15 @@
       </div>
 
       <div class="settings-section">
-        <h3 class="settings-group-title">Thông tin Model</h3>
+        <h3 class="settings-group-title">Trạng thái bộ phân tích</h3>
         <div class="model-card-info">
           <div class="model-row">
-            <span class="model-label">Model Deepfake</span>
-            <span class="model-val" id="deepfakeModelName">MODEL_NOT_CONFIGURED</span>
+            <span class="model-label">Ảnh & video</span>
+            <span class="model-val" id="deepfakeModelName">Đang kiểm tra…</span>
           </div>
           <div class="model-row">
-            <span class="model-label">Model Phishing</span>
-            <span class="model-val" id="phishingModelName">MODEL_NOT_CONFIGURED</span>
+            <span class="model-label">Trang web</span>
+            <span class="model-val" id="phishingModelName">Đang kiểm tra…</span>
           </div>
           <div class="model-row">
             <span class="model-label">Đánh giá tổng hợp</span>
@@ -376,6 +385,19 @@
       </div>
 
       <button class="save-settings-btn" id="saveSettingsBtn">Lưu cài đặt</button>
+    </div>
+  </div>
+
+  <!-- ===== HEATMAP ZOOM MODAL ===== -->
+  <div id="heatmapModal" class="heatmap-modal" style="display:none" role="dialog" aria-modal="true" aria-label="Chi tiết bản đồ Grad-CAM">
+    <div class="heatmap-modal-backdrop" id="heatmapModalBackdrop"></div>
+    <div class="heatmap-modal-dialog">
+      <div class="heatmap-modal-head">
+        <span class="heatmap-modal-title">Bản đồ vùng chú ý (Grad-CAM)</span>
+        <button type="button" class="icon-btn" id="closeHeatmapModal" aria-label="Đóng xem ảnh">✕</button>
+      </div>
+      <img id="heatmapModalImg" alt="Bản đồ Grad-CAM phóng to" />
+      <p class="heatmap-modal-caption" id="heatmapModalCaption"></p>
     </div>
   </div>
 
