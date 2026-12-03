@@ -39,6 +39,7 @@ const State = {
   mediaMode: 'image',
   mediaFilter: '',
   selectedImages: new Set(),
+  imageRegions: new Map(),
   selectedVideo: null,
   mediaResults: new Map(),
   mediaAbortController: null,
@@ -72,6 +73,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
     State.mediaItems = message.media;
     const liveIds = new Set(message.media.map(item => item.id));
     State.selectedImages = new Set([...State.selectedImages].filter(id => liveIds.has(id)));
+    State.imageRegions = new Map([...State.imageRegions].filter(([id]) => liveIds.has(id)));
     if (State.selectedVideo && !liveIds.has(State.selectedVideo)) State.selectedVideo = null;
     const scanner = document.getElementById('deepfakeDetailContent');
     if (scanner?.querySelector('.scanner-panel')) renderMediaScanner();
@@ -214,7 +216,7 @@ function confirmRemoteMediaSubmission(mediaType) {
   try { endpoint = new URL(State.settings.apiEndpoint); }
   catch { throw new Error('API Endpoint không hợp lệ.'); }
   if (['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)) return true;
-  return window.confirm(`Tiện ích sẽ gửi ${mediaType} bạn đã chọn cùng địa chỉ trang đã rút gọn (chỉ tên miền) tới API từ xa để phân tích. Không gửi cookie hoặc giá trị trường nhập. Bạn có đồng ý tiếp tục?`);
+  return window.confirm(`Tiện ích sẽ gửi ${mediaType} cùng địa chỉ trang đã rút gọn (chỉ tên miền) tới API từ xa để phân tích. Không gửi cookie hoặc giá trị trường nhập. Bạn có đồng ý tiếp tục?`);
 }
 
 function redactPhishingResultForStorage(result) {
@@ -974,6 +976,7 @@ async function persistMediaResults() {
     [`media_scan_v2_${State.currentTabId}`]: {
       url: State.currentUrl,
       results: Object.fromEntries(State.mediaResults),
+      imageRegions: Object.fromEntries(State.imageRegions),
       ts: Date.now(),
     },
   });
@@ -996,6 +999,9 @@ async function openPersistentMediaScanner(mode, selectedIds, segment = null) {
     mode,
     selectedIds,
     segment,
+    imageRegions: mode === 'image'
+      ? Object.fromEntries(selectedIds.filter(id => State.imageRegions.has(id)).map(id => [id, State.imageRegions.get(id)]))
+      : {},
     createdAt: Date.now(),
   } });
   const target = chrome.runtime.getURL(`popup/popup.html?mediaScanHandoff=${encodeURIComponent(handoffId)}`);
@@ -1032,6 +1038,15 @@ function setMediaMode(mode) {
   State.mediaFilter = '';
   State.mediaNotice = '';
   renderMediaScanner();
+}
+
+function isNormalizedImageRegion(region) {
+  if (!region || typeof region !== 'object') return false;
+  const values = ['x', 'y', 'width', 'height'].map(key => Number(region[key]));
+  if (!values.every(Number.isFinite)) return false;
+  const [x, y, width, height] = values;
+  return x >= 0 && y >= 0 && width > 0 && height > 0
+    && x + width <= 1.000001 && y + height <= 1.000001;
 }
 
 function toggleImageSelection(id, checked, inputEl = null) {
@@ -1139,6 +1154,219 @@ function updateImageQueueProgress() {
   State.mediaProgress = `Đang quét ảnh: ${settled}/${ids.length} đã xử lý · ${completed} hoàn thành · ${inconclusive} chưa kết luận · ${notConfigured} chưa cấu hình model · ${mocked} giả lập · ${current ? `đang xử lý ${getCompactMediaName(getMediaDisplayName(current))}` : 'không có ảnh đang xử lý'} · còn ${remaining} · lỗi ${failed} · ${percent}%${State.mediaStageDetail ? ` · ${State.mediaStageDetail}` : ''}`;
 }
 
+let activeImageCrop = null;
+let imageCropLoadToken = 0;
+
+function closeImageRegionDialog() {
+  imageCropLoadToken += 1;
+  const dialog = document.getElementById('imageRegionDialog');
+  const image = document.getElementById('imageRegionSource');
+  const crop = activeImageCrop;
+  activeImageCrop = null;
+  if (crop?.bitmap && typeof crop.bitmap.close === 'function') crop.bitmap.close();
+  if (crop?.objectUrl) URL.revokeObjectURL(crop.objectUrl);
+  if (image) image.removeAttribute('src');
+  if (dialog) dialog.hidden = true;
+}
+
+function drawImageRegionBox(selection) {
+  const box = document.getElementById('imageRegionSelection');
+  const stage = document.getElementById('imageRegionStage');
+  if (!box || !stage || !selection) {
+    if (box) box.hidden = true;
+    return;
+  }
+  const bounds = stage.getBoundingClientRect();
+  box.style.left = `${selection.x * bounds.width}px`;
+  box.style.top = `${selection.y * bounds.height}px`;
+  box.style.width = `${selection.width * bounds.width}px`;
+  box.style.height = `${selection.height * bounds.height}px`;
+  box.hidden = false;
+  const image = document.getElementById('imageRegionSource');
+  document.getElementById('imageRegionHint').textContent =
+    `Vùng chọn: ${Math.round(selection.width * (image?.naturalWidth || 0))} × ${Math.round(selection.height * (image?.naturalHeight || 0))} px. Kéo lại nếu muốn đổi vùng.`;
+}
+
+async function openImageRegionSelector(mediaId) {
+  if (State.isScanning) return;
+  const item = State.mediaItems.find(entry => entry.id === mediaId && entry.type === 'image');
+  if (!item) return;
+  if (!State.selectedImages.has(item.id) && State.selectedImages.size >= MAX_SCAN_IMAGES) {
+    renderMediaScanner('Đã chọn đủ 10 ảnh. Bỏ chọn một ảnh trước khi chọn vùng cho ảnh khác.');
+    return;
+  }
+
+  closeImageRegionDialog();
+  const loadToken = imageCropLoadToken;
+  const dialog = document.getElementById('imageRegionDialog');
+  const image = document.getElementById('imageRegionSource');
+  const hint = document.getElementById('imageRegionHint');
+  const apply = document.getElementById('applyImageRegion');
+  document.getElementById('imageRegionTitle').textContent = item.alt || 'Chọn vùng cần quét';
+  hint.textContent = 'Đang tải ảnh…';
+  apply.disabled = true;
+  dialog.hidden = false;
+
+  try {
+    const response = await fetch(item.src, { credentials: 'omit', cache: 'no-store' });
+    if (!response.ok) throw new Error(`Không tải được ảnh (HTTP ${response.status}).`);
+    const imageBlob = await response.blob();
+    const bitmap = await createImageBitmap(imageBlob);
+    const objectUrl = URL.createObjectURL(imageBlob);
+    if (loadToken !== imageCropLoadToken) {
+      bitmap.close();
+      URL.revokeObjectURL(objectUrl);
+      return;
+    }
+    image.src = objectUrl;
+    await image.decode();
+    if (loadToken !== imageCropLoadToken) {
+      bitmap.close();
+      URL.revokeObjectURL(objectUrl);
+      return;
+    }
+    const savedRegion = State.imageRegions.get(item.id) || State.mediaResults.get(item.id)?.selected_region;
+    activeImageCrop = { item, bitmap, objectUrl,
+      selection: isNormalizedImageRegion(savedRegion) ? savedRegion : null, dragStart: null };
+    document.getElementById('clearImageRegion').disabled = !activeImageCrop.selection;
+    hint.textContent = `Kéo chuột trên ảnh để khoanh vùng. Ảnh gốc ${bitmap.width} × ${bitmap.height} px; chỉ vùng khoanh sẽ được gửi để phân tích.`;
+    if (activeImageCrop.selection) {
+      drawImageRegionBox(activeImageCrop.selection);
+      apply.disabled = false;
+    }
+    else {
+      document.getElementById('imageRegionSelection').hidden = true;
+      apply.disabled = true;
+    }
+  } catch (error) {
+    if (loadToken !== imageCropLoadToken) return;
+    closeImageRegionDialog();
+    renderMediaScanner(`Không mở được ảnh để chọn vùng: ${error.message}`);
+  }
+}
+
+function imageRegionPointerPosition(event) {
+  const stage = document.getElementById('imageRegionStage');
+  const bounds = stage.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(bounds.width, event.clientX - bounds.left)) / Math.max(1, bounds.width),
+    y: Math.max(0, Math.min(bounds.height, event.clientY - bounds.top)) / Math.max(1, bounds.height),
+  };
+}
+
+async function createCroppedMediaItem(item, region) {
+  if (!isNormalizedImageRegion(region)) throw new Error('Vùng ảnh đã chọn không hợp lệ.');
+  const response = await fetch(item.src, { credentials: 'omit', cache: 'no-store' });
+  if (!response.ok) throw new Error(`Không tải được ảnh để cắt vùng (HTTP ${response.status}).`);
+  const bitmap = await createImageBitmap(await response.blob());
+  try {
+    const left = Math.min(bitmap.width - 1, Math.floor(region.x * bitmap.width));
+    const top = Math.min(bitmap.height - 1, Math.floor(region.y * bitmap.height));
+    const cropWidth = Math.max(1, Math.min(bitmap.width - left, Math.round(region.width * bitmap.width)));
+    const cropHeight = Math.max(1, Math.min(bitmap.height - top, Math.round(region.height * bitmap.height)));
+    let scale = Math.min(1, 1600 / Math.max(cropWidth, cropHeight));
+    let dataUrl = '';
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(cropWidth * scale));
+      canvas.height = Math.max(1, Math.round(cropHeight * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Không khởi tạo được vùng cắt ảnh.');
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, left, top, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+      dataUrl = canvas.toDataURL('image/jpeg', attempt < 4 ? 0.86 - attempt * 0.08 : 0.58);
+      if (dataUrl.length <= 1_900_000) {
+        return { ...item, analysis_data_url: dataUrl, width: canvas.width, height: canvas.height };
+      }
+      if (attempt >= 3) scale *= 0.8;
+    }
+    throw new Error('Vùng ảnh vẫn quá lớn sau khi nén. Hãy chọn vùng nhỏ hơn.');
+  } finally {
+    bitmap.close();
+  }
+}
+
+function bindImageRegionControls() {
+  const stage = document.getElementById('imageRegionStage');
+  stage?.addEventListener('pointerdown', event => {
+    if (!activeImageCrop || event.button !== 0) return;
+    event.preventDefault();
+    stage.setPointerCapture(event.pointerId);
+    activeImageCrop.dragStart = imageRegionPointerPosition(event);
+    activeImageCrop.selection = null;
+    document.getElementById('imageRegionSelection').hidden = true;
+    document.getElementById('applyImageRegion').disabled = true;
+    document.getElementById('imageRegionHint').textContent = 'Đang khoanh vùng…';
+  });
+  stage?.addEventListener('pointermove', event => {
+    if (!activeImageCrop?.dragStart) return;
+    const end = imageRegionPointerPosition(event);
+    const start = activeImageCrop.dragStart;
+    const selection = { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
+      width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) };
+    drawImageRegionBox(selection);
+  });
+  const finishSelection = event => {
+    if (!activeImageCrop?.dragStart) return;
+    const end = imageRegionPointerPosition(event);
+    const start = activeImageCrop.dragStart;
+    activeImageCrop.dragStart = null;
+    const selection = { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
+      width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) };
+    const bounds = stage.getBoundingClientRect();
+    if (selection.width * bounds.width < 12 || selection.height * bounds.height < 12) {
+      activeImageCrop.selection = null;
+      drawImageRegionBox(null);
+      document.getElementById('applyImageRegion').disabled = true;
+      document.getElementById('imageRegionHint').textContent = 'Vùng quá nhỏ. Kéo để chọn một vùng lớn hơn.';
+      return;
+    }
+    activeImageCrop.selection = selection;
+    drawImageRegionBox(selection);
+    document.getElementById('applyImageRegion').disabled = false;
+  };
+  stage?.addEventListener('pointerup', finishSelection);
+  stage?.addEventListener('pointercancel', finishSelection);
+  document.getElementById('cancelImageRegion')?.addEventListener('click', closeImageRegionDialog);
+  document.getElementById('imageRegionDialog')?.addEventListener('click', event => {
+    if (event.target.id === 'imageRegionDialog') closeImageRegionDialog();
+  });
+  document.getElementById('applyImageRegion')?.addEventListener('click', async () => {
+    if (!activeImageCrop?.selection) return;
+    const { item, selection } = activeImageCrop;
+    if (!State.selectedImages.has(item.id) && State.selectedImages.size >= MAX_SCAN_IMAGES) {
+      closeImageRegionDialog();
+      renderMediaScanner('Đã chọn đủ 10 ảnh. Bỏ chọn một ảnh trước khi thêm ảnh này vào danh sách quét.');
+      return;
+    }
+    State.imageRegions.set(item.id, selection);
+    State.selectedImages.add(item.id);
+    State.selectedVideo = null;
+    State.mediaMode = 'image';
+    State.mediaResults.delete(item.id);
+    State.mediaStatuses.delete(item.id);
+    await persistMediaResults();
+    closeImageRegionDialog();
+    renderMediaScanner('Đã thêm ảnh vào danh sách. Khi quét, chỉ vùng bạn khoanh sẽ được gửi cho model.');
+  });
+  document.getElementById('clearImageRegion')?.addEventListener('click', async () => {
+    if (!activeImageCrop) return;
+    const id = activeImageCrop.item.id;
+    State.imageRegions.delete(id);
+    State.mediaResults.delete(id);
+    State.mediaStatuses.delete(id);
+    await persistMediaResults();
+    closeImageRegionDialog();
+    renderMediaScanner('Đã bỏ vùng chọn; ảnh sẽ được quét toàn bộ nếu đang được chọn.');
+  });
+}
+
+async function createCroppedMediaItemForScan(item) {
+  const region = State.imageRegions.get(item.id);
+  return region ? createCroppedMediaItem(item, region) : item;
+}
+
 function renderMediaScanner(message = '') {
   const container = document.getElementById('deepfakeDetailContent');
   const prevContainerScrollTop = container.scrollTop;
@@ -1158,6 +1386,7 @@ function renderMediaScanner(message = '') {
   const itemsMarkup = activeItems.map(item => {
     const selected = State.mediaMode === 'image' ? State.selectedImages.has(item.id) : State.selectedVideo === item.id;
     const result = State.mediaResults.get(item.id);
+    const imageRegion = State.imageRegions.get(item.id) || result?.selected_region;
     const itemStatus = State.mediaStatuses.get(item.id) || mediaResultStatus(result) || 'queued';
     const mediaName = getMediaDisplayName(item);
     const thumb = item.thumbnail ? `<img src="${escapeHtml(item.thumbnail)}" alt="" />` : `<span>${item.type === 'image' ? '\u25a7' : '\u25b6'}</span>`;
@@ -1174,10 +1403,10 @@ function renderMediaScanner(message = '') {
       (item.type === 'video_embed' ? 'Video nhúng chưa được hỗ trợ' : item.type === 'image' && item.loaded === false ? 'Ảnh chưa tải xong' : State.mediaActiveId === item.id ? 'Đang phân tích' : State.isScanning && State.selectedImages.has(item.id) ? 'Đang chờ lượt quét' : 'Sẵn sàng');
     const dimensions = item.type === 'image' ? `${item.width || '?'} x ${item.height || '?'}` : formatDuration(item.duration);
     const searchText = `${item.alt || ''} ${item.src || ''} ${item.id}`.toLowerCase();
-    return `<label class="scanner-media-card ${selected ? 'selected' : ''}" data-search="${escapeHtml(searchText)}">
+    return `<div class="scanner-media-entry"><label class="scanner-media-card ${selected ? 'selected' : ''}" data-search="${escapeHtml(searchText)}">
       <input type="checkbox" data-media-id="${escapeHtml(item.id)}" ${selected ? 'checked' : ''} ${(State.isScanning || item.type === 'video_embed') ? 'disabled' : ''} />
-      <span class="scanner-thumb">${thumb}</span><span class="scanner-media-copy"><strong title="${escapeHtml(mediaName)}">${escapeHtml(getCompactMediaName(mediaName))}</strong><small>${escapeHtml(MEDIA_STATUS_LABELS[itemStatus] || 'Sẵn sàng')} · ${escapeHtml(dimensions)} · ${status}</small>${resultMeta ? `<small>${escapeHtml(resultMeta)}</small>` : ''}</span>
-    </label>`;
+      <span class="scanner-thumb">${thumb}</span><span class="scanner-media-copy"><strong title="${escapeHtml(mediaName)}">${escapeHtml(getCompactMediaName(mediaName))}</strong><small>${escapeHtml(MEDIA_STATUS_LABELS[itemStatus] || 'Sẵn sàng')} · ${escapeHtml(dimensions)} · ${status}</small>${imageRegion ? '<small class="scanner-region-state">Đang chọn quét vùng ảnh</small>' : ''}${resultMeta ? `<small>${escapeHtml(resultMeta)}</small>` : ''}</span>
+    </label>${item.type === 'image' ? `<button type="button" class="scanner-crop-button" data-crop-media-id="${escapeHtml(item.id)}" ${State.isScanning ? 'disabled' : ''}>${imageRegion ? 'Sửa vùng' : 'Chọn vùng'}</button>` : ''}</div>`;
   }).join('');
   const completedResults = activeItems.map(item => ({ item, result: State.mediaResults.get(item.id) }))
     .filter(entry => entry.result);
@@ -1201,7 +1430,8 @@ function renderMediaScanner(message = '') {
           : 'Không tạo được Grad-CAM cho media này.';
       const techInfo = `<details class="tech-details"><summary>Thông số kỹ thuật</summary><div class="signal-desc">Model: ${escapeHtml(result.model_version || 'chưa xác định')}${validScore ? ' · Điểm tham khảo trên thang 0–100 (chưa hiệu chuẩn).' : ''}</div></details>`;
       const mediaName = getMediaDisplayName(item);
-      return `<article class="scanner-result-item"><strong title="${escapeHtml(mediaName)}">${escapeHtml(getCompactMediaName(mediaName))}</strong>${scoreView}<small>${xaiState}</small>${faceViews}${xaiItems}${techInfo}</article>`;
+      const regionNote = result.selected_region ? '<small>Điểm này được tính trên vùng ảnh bạn đã khoanh.</small>' : '';
+      return `<article class="scanner-result-item"><strong title="${escapeHtml(mediaName)}">${escapeHtml(getCompactMediaName(mediaName))}</strong>${scoreView}${regionNote}<small>${xaiState}</small>${faceViews}${xaiItems}${techInfo}</article>`;
     }).join('')}
   </section>` : '';
   const videoRange = State.mediaMode === 'video' && video && video.type === 'video' ? `
@@ -1211,7 +1441,7 @@ function renderMediaScanner(message = '') {
       <small id="videoRangeSummary"></small>
     </div>` : '';
   container.innerHTML = `<section class="scanner-panel">
-    <p class="scanner-intro">Chọn nội dung cần kiểm tra. Ảnh và video chỉ được gửi phân tích sau khi bạn bắt đầu quét.</p>
+    <p class="scanner-intro">Chọn ảnh hoặc nhấn “Chọn vùng” để khoanh phần cần phân tích. Nếu không khoanh, model nhận toàn ảnh. Ảnh và video chỉ được gửi sau khi bạn bắt đầu quét.</p>
     <div class="scanner-tabs"><button data-mode="image" class="${State.mediaMode === 'image' ? 'active' : ''}">Ảnh (${images.length})</button><button data-mode="video" class="${State.mediaMode === 'video' ? 'active' : ''}">Video (${videos.length})</button></div>
     <input class="scanner-filter" id="mediaFilter" type="search" placeholder="Lọc theo tên hoặc URL" value="${escapeHtml(State.mediaFilter)}" ${State.isScanning ? 'disabled' : ''} />
     ${State.mediaMode === 'image' ? `<div class="scanner-toolbar"><strong>Đã chọn ${State.selectedImages.size}/10 ảnh</strong><button id="selectAllImages" ${State.isScanning ? 'disabled' : ''}>Chọn ảnh đủ điều kiện</button><button id="clearImages" ${State.isScanning ? 'disabled' : ''}>Bỏ chọn</button></div>` : `<div class="scanner-toolbar"><strong>Đã chọn ${video ? '1 video' : '0/1 video'} · tối đa 120 giây</strong></div>`}
@@ -1224,8 +1454,9 @@ function renderMediaScanner(message = '') {
     <div class="scanner-actions">${State.isScanning ? '<button class="scanner-cancel" id="cancelMediaScan">Hủy quét</button>' : `<button class="scanner-start" id="startMediaScan" ${State.mediaMode === 'image' ? (!State.selectedImages.size ? 'disabled' : '') : (!video || !chosenVideoDuration ? 'disabled' : '')}>${State.mediaMode === 'image' ? 'Quét ảnh đã chọn' : 'Quét video đã chọn'}</button>${State.mediaMode === 'image' && failedSelectedCount ? `<button class="scanner-retry" id="retryFailedImages">Quét lại ${failedSelectedCount} ảnh lỗi</button>` : ''}${State.mediaMode === 'video' && video && (State.mediaStatuses.get(video.id) || mediaResultStatus(State.mediaResults.get(video.id))) === 'failed' ? '<button class="scanner-retry" id="retryVideoScan">Quét lại video</button>' : ''}`}</div>
   </section>`;
   const applyMediaFilter = () => {
-    container.querySelectorAll('.scanner-media-card').forEach(card => {
-      card.hidden = State.mediaFilter ? !card.dataset.search.includes(State.mediaFilter) : false;
+    container.querySelectorAll('.scanner-media-entry').forEach(entry => {
+      const card = entry.querySelector('.scanner-media-card');
+      entry.hidden = Boolean(State.mediaFilter && !card?.dataset.search.includes(State.mediaFilter));
     });
   };
   applyMediaFilter();
@@ -1242,6 +1473,11 @@ function renderMediaScanner(message = '') {
       State.selectedVideo = input.checked ? input.dataset.mediaId : null;
       renderMediaScanner();
     }
+  }));
+  container.querySelectorAll('[data-crop-media-id]').forEach(button => button.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    openImageRegionSelector(button.dataset.cropMediaId);
   }));
   document.getElementById('selectAllImages')?.addEventListener('click', () => {
     State.selectedVideo = null;
@@ -1304,7 +1540,11 @@ async function scanSelectedImages({ retryFailedOnly = false } = {}) {
     }
     return;
   }
-  if (!confirmRemoteMediaSubmission('các ảnh')) {
+  const hasCroppedImages = queue.some(item => State.imageRegions.has(item.id));
+  const mediaDescription = hasCroppedImages
+    ? 'các ảnh bạn chọn; với ảnh đã khoanh, chỉ phần trong khung'
+    : 'các ảnh bạn chọn';
+  if (!confirmRemoteMediaSubmission(mediaDescription)) {
     renderMediaScanner('Đã hủy gửi ảnh tới API từ xa.');
     return;
   }
@@ -1340,8 +1580,12 @@ async function scanSelectedImages({ retryFailedOnly = false } = {}) {
           State.mediaStageDetail = `đang gửi ảnh ${State.mediaQueueIds.indexOf(item.id) + 1}/${queue.length}${attempt ? ' · thử lại lần cuối' : ''}`;
           updateImageQueueProgress();
           renderMediaScanner();
-          const response = await ApiService.analyzeDeepfake(State.currentUrl, [item], State.mediaAbortController.signal, State.mediaSessionId);
+          const selectedRegion = State.imageRegions.get(item.id);
+          const mediaToAnalyze = await createCroppedMediaItemForScan(item);
+          const response = await ApiService.analyzeDeepfake(State.currentUrl, [mediaToAnalyze], State.mediaAbortController.signal, State.mediaSessionId);
           const result = response.items?.find(entry => entry.id === item.id) || { id: item.id, src: item.src, type: item.type, error: 'Backend không trả kết quả cho media này.' };
+          result.src = item.src;
+          if (selectedRegion) result.selected_region = selectedRegion;
           result.processing_time_ms = response.processing_time_ms ?? result.processing_time_ms;
           State.mediaResults.set(item.id, result);
           State.mediaStatuses.set(item.id, mediaResultStatus(result));
@@ -1617,6 +1861,8 @@ async function restoreMediaScanHandoff(handoffId) {
   const currentIds = new Set(State.mediaItems.map(item => item.id));
   if (State.mediaMode === 'image') {
     State.selectedImages = new Set((handoff.selectedIds || []).filter(id => currentIds.has(id)));
+    State.imageRegions = new Map(Object.entries(handoff.imageRegions || {})
+      .filter(([id, region]) => currentIds.has(id) && isNormalizedImageRegion(region)));
   } else {
     State.selectedVideo = currentIds.has(handoff.selectedIds?.[0]) ? handoff.selectedIds[0] : null;
   }
@@ -2004,6 +2250,8 @@ function loadAndRenderMediaScanner() {
     const scan = cacheKey ? cached[cacheKey] : null;
     const cachedResults = scan?.url === State.currentUrl ? Object.entries(scan.results || {}) : [];
     State.mediaResults = new Map(cachedResults.filter(([id, result]) => items.some(item => item.id === id && item.src === result.src)));
+    State.imageRegions = new Map(Object.entries(scan?.url === State.currentUrl ? scan.imageRegions || {} : {})
+      .filter(([id, region]) => items.some(item => item.id === id) && isNormalizedImageRegion(region)));
     State.selectedImages.clear();
     State.selectedVideo = null;
     State.mediaMode = 'image';
@@ -2297,6 +2545,7 @@ const MEDIA_SCAN_HANDOFF_ID = new URLSearchParams(window.location.search).get('m
 if (MEDIA_SCAN_HANDOFF_ID) document.documentElement.classList.add('scanner-tab');
 
 document.addEventListener('DOMContentLoaded', async () => {
+  bindImageRegionControls();
   await loadSettings();
   await checkBackend();
   let pendingPersistentScan = false;

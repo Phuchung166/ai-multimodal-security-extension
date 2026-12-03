@@ -71,7 +71,7 @@ async def _analyze_single_media(item: MediaItem) -> MediaResult:
                            classification=None, status=PipelineStatus.NO_DATA,
                            model_version="", error="Luồng này chỉ hỗ trợ phân tích ảnh tĩnh.", face_detected=False,
                            explanation=ExplanationBundle(message="Không thể giải thích vì định dạng đầu vào không phải ảnh tĩnh."))
-    image = await download_image(item.src)
+    image = await download_image(item.analysis_data_url or item.src)
     if image is None:
         return MediaResult(id=item.id, src=item.src, type=item.type, deepfake_score=None,
                            classification=None, status=PipelineStatus.NO_DATA, model_version="",
