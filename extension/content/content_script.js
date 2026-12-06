@@ -214,10 +214,12 @@ function collectDomFeatures() {
         url.pathname = '/';
         url.search = '';
         url.hash = '';
-        return { href: url.href.slice(0, 512), query_parameter_count: queryParameterCount,
+        return {
+          href: url.href.slice(0, 512), query_parameter_count: queryParameterCount,
           path_length: pathLength, path_depth: pathDepth,
           text: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 120),
-          rel: (a.rel || '').slice(0, 80), target: (a.target || '').slice(0, 40) };
+          rel: (a.rel || '').slice(0, 80), target: (a.target || '').slice(0, 40)
+        };
       } catch { return null; }
     }).filter(Boolean),
     external_form_count: Array.from(document.querySelectorAll('form[action]')).filter(form => {
@@ -302,7 +304,7 @@ function publishChangedMedia() {
     const signature = JSON.stringify(media.map(({ id, src, type, width, height, duration }) => ({ id, src, type, width, height, duration })));
     if (signature === lastPublishedMediaSignature) return;
     lastPublishedMediaSignature = signature;
-    chrome.runtime.sendMessage({ action: 'mediaItemsChanged', media }).catch(() => {});
+    chrome.runtime.sendMessage({ action: 'mediaItemsChanged', media }).catch(() => { });
   }, 700);
 }
 

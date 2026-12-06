@@ -54,7 +54,7 @@ class PhishingBundleArtifactTests(unittest.TestCase):
         ]
         self.assertEqual([item.status for item in predictions], [PipelineStatus.COMPLETED] * 2)
         self.assertEqual([item.score_type for item in predictions], [ScoreType.CALIBRATED_PROBABILITY] * 2)
-        self.assertEqual(predictions[0].metadata["route"], "tfidf_full")
+        self.assertEqual(predictions[0].metadata["route"], "tfidf_full_vn_6x")
         self.assertEqual(predictions[1].metadata["route"], "url_fallback")
         for prediction in predictions:
             self.assertIsNotNone(prediction.score)

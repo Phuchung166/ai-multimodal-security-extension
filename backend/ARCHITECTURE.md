@@ -6,7 +6,7 @@
 - **YuNet ở client:** popup dùng ONNX Runtime Web/WASM để lọc frame video. Session được giữ lại giữa các frame; thời gian khởi tạo được tách khỏi thời gian warm inference. Chỉ frame qua lọc được gửi cho RetinaFace. Mục tiêu dưới 25 ms/frame chưa được xác nhận trên thiết bị triển khai.
 - **FastAPI:** schema kiểm tra payload và giới hạn request. Pipeline gọi adapter Deepfake hoặc Phishing. REST API là đường giao tiếp; không có Triton hoặc TensorRT trong cấu hình này.
 - **Deepfake adapter:** suy luận bằng ONNX Runtime từ graph Xception + block-DCT đã xuất từ checkpoint seed 42; đầu vào là từng crop RGB 380 × 380 và đầu ra là `fused`. RetinaFace cũng chạy bằng ONNX Runtime để tìm tối đa 10 mặt có hộp phát hiện lớn nhất, mở rộng từng hộp 30% và tạo crop. Mỗi mặt được chấm riêng; điểm ảnh là điểm cao nhất trong các mặt đã xử lý. Ảnh có hơn 10 mặt có thể bỏ qua các mặt nhỏ hơn; ảnh đám đông chưa được đánh giá. Không thấy mặt thì trả `NO_DATA`. Checkpoint H5 vẫn được giữ làm nguồn đối chiếu và dựng Grad-CAM bằng Keras; H5 không tham gia đường suy luận lấy điểm.
-- **Phishing adapter:** nạp model `tfidf_full` và fallback `tfidf_url` từ `modulePhishing/bundle/`. Parser HTML và cấu hình model đi cùng bundle. Adapter kiểm tra SHA-256 của model trước khi nạp.
+- **Phishing adapter:** đọc `winner` và `fallback` từ `modulePhishing/bundle/runtime.json`; hiện nạp `tfidf_full_vn_6x.joblib` khi có HTML dùng được và `tfidf_url.joblib` khi thiếu/không dùng được HTML. Parser và preprocessing đi cùng bundle. Adapter kiểm tra SHA-256 của artifact model trước khi nạp.
 - **Fusion engine:** kết quả của hai nhánh được giữ riêng. `FUSION_STRATEGY=disabled` cho tới khi có tập dữ liệu ghép cặp, calibration và kiểm định độc lập.
 
 ## API hiện có
@@ -39,8 +39,8 @@ Popup có thể bị đóng khi người dùng chuyển tiêu điểm. Vì vậy
 
 Extension gửi URL đã lọc cùng HTML snapshot tối đa 1 MB và các thống kê DOM. Snapshot bỏ script, thuộc tính sự kiện và giá trị input/textarea/select. Backend không truy cập URL và không thực thi JavaScript. Parser trong bundle tạo record theo đúng cấu hình training.
 
-- HTML sử dụng được: `tfidf_full.joblib`, calibrator và threshold `0.7213946910323263`.
-- HTML thiếu hoặc không dùng được: `tfidf_url.joblib`, calibrator và threshold `0.8434556234776395`.
+- HTML sử dụng được: `tfidf_full_vn_6x.joblib`, Platt calibrator và threshold `0.8480659565254677`.
+- HTML thiếu hoặc không dùng được: `tfidf_url.joblib`, Platt calibrator và threshold `0.9065823486702311`.
 - Calibration được khớp theo cohort nguồn của bundle; không đại diện cho prevalence trên lưu lượng web.
 - Giải thích là đóng góp tuyến tính ở thang logit thô. Đây không phải xác suất độc lập của từng feature.
 
@@ -48,7 +48,8 @@ Heuristic chạy tách khỏi model. Các dấu hiệu URL hình thái và từ 
 
 ## Dữ liệu và quyền riêng tư
 
-- Mặc định endpoint là `http://localhost:8000`. Nếu người dùng cấu hình endpoint từ xa, popup hỏi xác nhận trước khi gửi trang hoặc media.
+- Lệnh chạy Uvicorn trong hướng dẫn chỉ bind loopback và endpoint là `http://localhost:8000`. `HOST=0.0.0.0` trong `.env.example` có thể mở server ra toàn bộ interface khi chạy `python main.py`; `ALLOWED_ORIGINS=*` chấp nhận mọi origin. Chỉ dùng các giá trị này trong môi trường phát triển có kiểm soát; khi triển khai phải giới hạn bind/origin và có xác thực.
+- Nếu người dùng cấu hình endpoint từ xa, popup hỏi xác nhận trước khi gửi trang hoặc media.
 - Collector không đọc cookie hoặc giá trị người dùng nhập. URL loại user info và fragment; các giá trị query có khóa nhạy cảm bị thay thế.
 - Không có chế độ tự quét và gửi dữ liệu ngay khi mở trang. Người dùng chọn chức năng và kích hoạt lượt quét.
 - Phân tích ảnh/video phụ thuộc quyền chụp tab và nội dung đang hiển thị; DRM, iframe cross-origin hoặc video chưa tải có thể khiến frame không lấy được.
@@ -76,8 +77,8 @@ Ngày 30/11/2026, dùng chế độ Phishing trong extension Brave; dữ liệu 
 
 ### Kiểm thử tự động và artifact
 
-Lần chạy được ghi nhận có 42 ca, gồm unit test URL/heuristic/XAI/Fusion, API test bằng adapter giả, kiểm tra nhiều khuôn mặt, manifest và các đường dẫn asset của extension, cùng smoke test ONNX và bundle Phishing thực. Lần chạy đó diễn ra trước khi tích hợp feed công khai và chỉnh trọng số heuristic; chưa chạy lại với các thay đổi mới. Test model kiểm tra nạp được, shape/score hợp lệ và route được chọn; chúng không đánh giá nhãn dự đoán. Chi tiết và lệnh tái lập được ghi trong [TESTING.md](../TESTING.md).
+Ngày 05/12/2026, 42 test tự động đạt: unit test URL/heuristic/XAI/Fusion, API test bằng adapter giả, kiểm tra nhiều khuôn mặt, manifest/asset/cú pháp JS, smoke test ONNX và bundle Phishing thực. Test artifact xác nhận winner `tfidf_full_vn_6x` và fallback URL. Chúng kiểm tra nạp artifact, shape/score hợp lệ và route; không đánh giá nhãn dự đoán. Chi tiết và lệnh tái lập ở [TESTING.md](../TESTING.md).
 
-Trong smoke test artifact Phishing, HTML fixture rút gọn cho `example.org` nhận `PHISHING` 93,73/100. Do đầu vào là HTML minh họa tối giản chứ không phải snapshot đầy đủ của trang, không thể dùng một trường hợp này để kết luận về độ chính xác. Cần thêm test bằng snapshot có nhãn để đánh giá false positive.
+Một smoke test artifact cũ dùng model trước khi chuyển sang `tfidf_full_vn_6x` trả `PHISHING` 93,73/100 với HTML fixture rút gọn cho `example.org`. Số liệu này không mô tả winner hiện tại; fixture tối giản cũng không đủ để đánh giá độ chính xác. Cần kiểm tra lại bằng snapshot đầy đủ và tập trang có nhãn độc lập.
 
 Kiểm tra file tham chiếu trong popup phát hiện script ONNX Runtime Web trước đây trỏ tương đối nhầm vào `popup/vendor/`; đường dẫn đã được sửa thành `../vendor/ort/ort.min.js` và có regression test để tránh lỗi quay lại.

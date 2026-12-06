@@ -63,10 +63,14 @@ class Classical:
             parts.append(csr_matrix(numeric_matrix(rows, self.preprocess) * 0.25))
         return hstack(parts, format="csr")
 
-    def fit(self, training, validation):
-        x, v = self.matrix(training, True), self.matrix(validation)
+    def fit(self, training, validation, sample_weight=None):
+        x = self.matrix(training, True)
+        return self.fit_matrix(x, training, validation, sample_weight)
+
+    def fit_matrix(self, x, training, validation, sample_weight=None):
         y = np.asarray([r["y"] for r in training])
         if self.kind == "lightgbm_numeric":
+            v = self.matrix(validation)
             self.estimator = LGBMClassifier(
                 n_estimators=1500,
                 learning_rate=0.03,
@@ -95,7 +99,7 @@ class Classical:
                 max_iter=1500,
                 random_state=42,
             )
-            self.estimator.fit(x, y)
+            self.estimator.fit(x, y, sample_weight=sample_weight)
         return self
 
     def logits(self, rows):

@@ -1,0 +1,1 @@
+{"comparator":"cross_attention_stats","comparator_selection":"pooled validation; exploratory LOSO","held_sources":["phreshphish","compphish","phishvn"],"seed":42}

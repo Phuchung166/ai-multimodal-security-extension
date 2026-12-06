@@ -1,0 +1,5 @@
+source,benign_fit,benign_threshold,positive_threshold,global_fp_allowance,fpr_step
+compphish,570,397,185,,0.0025188916876574307
+phishvn,92,132,10,,0.007575757575757576
+phreshphish,924,612,539,,0.0016339869281045752
+pooled,1586,1141,734,11.0,0.0008764241893076249

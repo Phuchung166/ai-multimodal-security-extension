@@ -1,0 +1,9 @@
+source,label,both,tfidf_only,cross_only,neither
+phreshphish,0,7,12,24,3876
+compphish,0,19,16,16,1159
+phishvn,0,0,0,0,364
+pooled,0,26,28,40,5399
+phreshphish,1,2729,158,382,460
+compphish,1,553,50,21,61
+phishvn,1,9,6,2,16
+pooled,1,3291,214,405,537

@@ -8,10 +8,10 @@ Tài liệu này mô tả trạng thái mã nguồn và model hiện có trong r
 |---|---|---|
 | Deepfake | Model Xception + block-DCT seed 42 chạy bằng ONNX Runtime; crop RGB 380 × 380; lấy đầu ra `fused` | Checkpoint được chọn theo FF++ validation, chưa có ngưỡng hiệu chuẩn cho dữ liệu web. Ngưỡng 0,5 chỉ là tạm thời. H5 chỉ được dùng để xuất ONNX và dựng Grad-CAM tham chiếu. |
 | Phát hiện mặt | YuNet ONNX Runtime Web sàng lọc frame video ở client; RetinaFace ONNX Runtime chấm riêng tối đa 10 mặt có hộp phát hiện lớn nhất trong ảnh/frame và tạo crop với margin 30% | Điểm ảnh lấy điểm cao nhất trong các mặt đã chấm. Trên 10 mặt thì mặt nhỏ hơn có thể bị bỏ qua; ảnh đám đông chưa được đánh giá. Thời gian dưới 25 ms/frame là mục tiêu, chưa phải kết quả đo. Ảnh tĩnh hiện đi thẳng tới backend. |
-| Phishing | `tfidf_full.joblib`; `tfidf_url.joblib` làm dự phòng khi thiếu HTML; heuristic đối chiếu chính xác với snapshot OpenPhish Community còn mới | Điểm heuristic tách khỏi model. Feed cũ hơn 36 giờ bị bỏ qua; không match không đồng nghĩa an toàn. Xác suất model gắn với cohort nguồn của bundle. |
+| Phishing | `tfidf_full_vn_6x.joblib` là winner trong runtime; `tfidf_url.joblib` dùng khi thiếu HTML; heuristic đối chiếu snapshot OpenPhish Community còn mới | Threshold hiện tại lần lượt 0,8481 và 0,9066. Calibration gắn với cohort nguồn, không đại diện prevalence web. Heuristic tách khỏi model; feed cũ hơn 36 giờ bị bỏ qua; không match không đồng nghĩa an toàn. |
 | XAI | Grad-CAM trên crop từng mặt cho đầu ra Deepfake; đóng góp đặc trưng tuyến tính cho Phishing | Grad-CAM được dựng từ graph Keras của checkpoint H5 nếu khả dụng; ONNX vẫn trả điểm. Bản đồ nhiệt và đóng góp cho biết liên hệ với điểm model, không chứng minh quan hệ nhân quả. `MOCK` là trạng thái giả lập riêng. |
 | Hợp nhất hai nhánh | API giữ riêng kết quả Phishing và Deepfake; `FUSION_STRATEGY=disabled` | Chưa có tập kiểm định ghép cặp đủ để hiệu chuẩn một điểm rủi ro chung. |
-| Kiểm thử | Lần chạy gần nhất có 42 test tự động; 7 trang công khai đã qua smoke test Phishing trên Brave | Lần chạy 42 test diễn ra trước khi thêm feed công khai và chỉnh trọng số heuristic; chưa chạy lại sau các thay đổi đó. Smoke test trang cũng là kết quả cũ. Chưa có benchmark trên 100 trang, 50 video. Chi tiết tại [TESTING.md](TESTING.md). |
+| Kiểm thử | Ngày 05/12/2026: 42/42 test tự động đạt; test artifact xác nhận route `tfidf_full_vn_6x` và `url_fallback` | Test xác nhận hợp đồng và nạp artifact, không đánh giá độ chính xác. Smoke test 7 trang trên Brave là số liệu lịch sử từ trước khi đổi winner; chưa có kiểm thử UI trình duyệt cho phiên bản hiện tại hoặc benchmark trên 100 trang/50 video. Chi tiết tại [TESTING.md](TESTING.md). |
 
 ## Luồng xử lý
 
@@ -33,13 +33,13 @@ moduleDeepfake/weights/selected_weights_provenance.json
 moduleDeepfake/frequency_model.py
 modulePhishing/bundle/runtime.json
 modulePhishing/bundle/manifest.json
-modulePhishing/bundle/models/tfidf_full.joblib
+modulePhishing/bundle/models/tfidf_full_vn_6x.joblib
 modulePhishing/bundle/models/tfidf_url.joblib
 ```
 
-Checkpoint Deepfake được trích từ `archive.zip`, dung lượng 87.356.952 byte, SHA-256 `28201f584e5c14ae386b0d5cb40678e4765cc54deed8759b97ab1422ac9d1171`. Metadata ghi epoch được chọn là 8 và ROC-AUC validation video-level là 0,874744. Artifact ONNX được xuất từ checkpoint và đã qua kiểm tra parity với graph Keras. Model phishing có ngưỡng từ runtime bundle: 0,7213947 cho `tfidf_full` và 0,8434556 cho đường URL dự phòng; các giá trị này gắn với calibration của bundle.
+Checkpoint Deepfake được trích từ `archive.zip`, dung lượng 87.356.952 byte, SHA-256 `28201f584e5c14ae386b0d5cb40678e4765cc54deed8759b97ab1422ac9d1171`. Metadata ghi epoch được chọn là 8 và ROC-AUC validation video-level là 0,874744. Artifact ONNX được xuất từ checkpoint và đã qua kiểm tra parity với graph Keras. Backend Phishing chọn `tfidf_full_vn_6x` với threshold 0,8480659565; fallback `tfidf_url` dùng 0,9065823487. Các ngưỡng lấy từ runtime bundle hiện tại và gắn với calibration cohort nguồn.
 
-Một smoke test trực tiếp với HTML rút gọn “Example Domain” cho đầu ra `PHISHING` 93,73/100. Vì fixture chỉ là HTML tối giản, đây là cảnh báo cần rà lại bằng snapshot đầy đủ và tập trang lành tính có nhãn, không phải ước lượng false-positive rate. Các model, joblib, feed URL và ONNX runtime đang bị `.gitignore` loại khỏi Git; cần khôi phục artifact theo đúng đường dẫn trước khi chạy trên checkout sạch. Feed có thể tải lại bằng `backend/scripts/update_phishing_feed.py`; feed quá hạn sẽ không tham gia heuristic.
+Một smoke test artifact cũ với HTML rút gọn “Example Domain” cho đầu ra `PHISHING` 93,73/100 khi bundle còn dùng winner trước đây. Không dùng điểm này để mô tả model hiện tại `tfidf_full_vn_6x`; fixture tối giản vẫn cần được kiểm tra lại bằng snapshot đầy đủ và tập trang lành tính có nhãn. Các model, joblib, feed URL và ONNX runtime đang bị `.gitignore` loại khỏi Git; cần khôi phục artifact theo đúng đường dẫn trước khi chạy trên checkout sạch. Feed có thể tải lại bằng `backend/scripts/update_phishing_feed.py`; feed quá hạn sẽ không tham gia heuristic.
 
 ## Cấu trúc mã nguồn
 
@@ -64,11 +64,13 @@ Từ `backend/`, cài `requirements.txt`, sao chép `.env.example` thành `.env`
 python -m uvicorn main:app --reload --port 8000
 ```
 
-API mặc định dùng `moduleDeepfake/weights/` và `modulePhishing/bundle/`. Sau đó tải thư mục `extension/` dưới dạng unpacked extension ở `chrome://extensions` hoặc `edge://extensions`. Mở `/health` để xem trạng thái từng adapter. `loaded: false`, `MODEL_ERROR`, `NO_DATA` hay `MODEL_NOT_CONFIGURED` không phải kết quả xác nhận an toàn.
+API dùng `moduleDeepfake/weights/` và `modulePhishing/bundle/`. Lệnh Uvicorn ở trên mặc định lắng nghe loopback; khi khởi chạy bằng `python main.py`, dùng `HOST=127.0.0.1` cho môi trường local. `.env.example` có `ALLOWED_ORIGINS=*` và `HOST=0.0.0.0` nhằm tương thích môi trường phát triển; hãy giới hạn origin/interface trước khi chạy trên mạng không tin cậy. Sau đó tải thư mục `extension/` dưới dạng unpacked extension ở `chrome://extensions` hoặc `edge://extensions`. Mở `/health` để xem trạng thái từng adapter. `loaded: false`, `MODEL_ERROR`, `NO_DATA` hay `MODEL_NOT_CONFIGURED` không phải kết quả xác nhận an toàn.
 
 ## Việc còn cần làm trước khi chốt đồ án
 
-- Lần kiểm thử gần nhất có 42 test tự động và smoke test Brave cục bộ cho ảnh Deepfake, Phishing trên 7 trang công khai và Full Scan. Các lượt đó chạy trước khi tích hợp feed công khai và chỉnh trọng số heuristic, nên chưa xác nhận phiên bản hiện tại; cũng chưa phải benchmark hay kiểm định độ chính xác. Luồng Media Scanner đã chuyển sang tab riêng để giữ tiến trình/kết quả và cần chạy lại thủ công trên trình duyệt. Xem [TESTING.md](TESTING.md) để biết ca `Example Domain` cần rà soát và những kiểm tra còn thiếu.
+- Chạy lại kiểm thử UI thủ công hoặc tự động trên Chrome/Edge cho scanner tab, chọn vùng ảnh, cài đặt, lỗi backend và kết quả/XAI; browser automation chưa chạy trong lần rà ngày 05/12/2026. Xem [TESTING.md](TESTING.md) để biết phạm vi test và giới hạn.
+- Đánh giá Phishing `tfidf_full_vn_6x` trên tập website có nhãn độc lập; không dùng smoke-test cũ hoặc fixture `Example Domain` từ cấu hình trước để suy ra độ chính xác model hiện tại.
+- Giới hạn bind/CORS và bổ sung xác thực nếu triển khai backend ngoài máy local.
 - Đo riêng thời gian khởi tạo YuNet, thời gian lọc frame, chụp và mã hóa, truyền mạng, RetinaFace, suy luận và tổng thời gian. Báo cáo cần nêu máy, phiên bản trình duyệt, backend và điều kiện đo.
 - Chạy quy mô tối thiểu 100 trang và 50 video; ghi CPU, RAM, p50, p95 và các lỗi không xử lý được.
 - So sánh HTML tĩnh với DOM sau khi trang dựng xong, đồng thời kiểm tra frame trong iframe, video DRM và nội dung canvas.

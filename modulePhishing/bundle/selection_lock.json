@@ -1,0 +1,1 @@
+{"fallback":"tfidf_url","representation":"cross_attention","selection_policy":"validation TPR at FPR 1%, then validation AP, then name","winner":"cross_attention_stats"}
