@@ -18,6 +18,9 @@ opencv-python-headless==4.12.0.88
 # ── Deep Learning (Inference) ─────────────────────────────
 tensorflow==2.21.0
 keras==3.13.2
+keras-hub==0.26.0
+huggingface-hub==0.36.0
+sentencepiece==0.2.1
 retina-face==0.0.19
 onnxruntime==1.32.0
 

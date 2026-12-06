@@ -8,6 +8,7 @@ from config import get_settings
 
 from schemas.deepfake import DeepfakeRequest, DeepfakeResponse, ScanSessionRequest, VideoAnalysisRequest
 from services.deepfake_service import analyze_deepfake, analyze_video_frames
+from services.model_adapters.registry import get_configured_deepfake_detector_names
 from services.scan_session_service import ScanSessionError, claim_request, finish_session, release_request, start_session
 
 router = APIRouter(prefix="/api/v1/deepfake", tags=["deepfake"])
@@ -37,6 +38,9 @@ async def analyze(request: DeepfakeRequest, session_id: str | None = Header(defa
     - **media**: Danh sách media items thu thập từ content script
     """
     kinds = {item.type for item in request.media}
+    if (request.detector_model is not None
+            and request.detector_model not in get_configured_deepfake_detector_names()):
+        raise HTTPException(status_code=422, detail="The requested Deepfake detector is not configured.")
     max_items = min(10, get_settings().max_media_per_request)
     if len(request.media) > max_items:
         raise HTTPException(status_code=422, detail=f"Mỗi phiên quét ảnh chỉ hỗ trợ tối đa {max_items} ảnh.")
@@ -66,6 +70,9 @@ async def analyze(request: DeepfakeRequest, session_id: str | None = Header(defa
 
 @router.post("/video/analyze", response_model=DeepfakeResponse)
 async def analyze_video(request: VideoAnalysisRequest) -> DeepfakeResponse:
+    if (request.detector_model is not None
+            and request.detector_model not in get_configured_deepfake_detector_names()):
+        raise HTTPException(status_code=422, detail="The requested Deepfake detector is not configured.")
     if len(request.frames) > min(10, get_settings().max_media_per_request):
         raise HTTPException(status_code=422, detail="Số frame gửi lên vượt giới hạn cấu hình của máy chủ.")
     if request.segment_end_seconds - request.segment_start_seconds > 120:

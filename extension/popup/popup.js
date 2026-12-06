@@ -63,6 +63,7 @@ const State = {
     autoScan: false,
     showXai: true,
     riskThreshold: CONFIG.RISK_THRESHOLD,
+    deepfakeDetector: 'dinov2_frequency',
   },
 };
 
@@ -274,7 +275,10 @@ const ApiService = {
     const res = await fetch(`${State.settings.apiEndpoint}${CONFIG.ENDPOINTS.deepfake}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Scan-Session-ID': sessionId },
-      body: JSON.stringify({ url: safePage.url, media: mediaItems }),
+      body: JSON.stringify({
+        url: safePage.url, media: mediaItems,
+        detector_model: State.settings.deepfakeDetector || undefined,
+      }),
       signal: combineRequestTimeout(signal),
     });
     const payload = await res.json();
@@ -291,7 +295,9 @@ const ApiService = {
     const res = await fetch(`${State.settings.apiEndpoint}${CONFIG.ENDPOINTS.videoDeepfake}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: safePage.url, ...payload }),
+      body: JSON.stringify({
+        url: safePage.url, detector_model: State.settings.deepfakeDetector || undefined, ...payload,
+      }),
       signal: combineRequestTimeout(signal),
     });
     const body = await res.json();
@@ -340,6 +346,7 @@ const ApiService = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         url: safePage.url, model_url: safePage.model_url, media: mediaItems,
+        detector_model: State.settings.deepfakeDetector || undefined,
         content: pageData.content || '', html_snapshot: safePage.html_snapshot, dom: safePage.dom
       }),
       signal: AbortSignal.timeout(65000),
@@ -766,6 +773,44 @@ const UI = {
 
     const totalAvailable = dfItems.length + phModelItems.length + phRuleItems.length;
     const fusionNote = fusionResult?.overall_assessment?.summary || fusionResult?.recommendation;
+    const joint = fusionResult?.multimodal_fusion;
+    const jointLabels = {
+      MULTIMODAL_CONVERGENCE: 'Tín hiệu đa phương thức hội tụ',
+      STRUCTURAL_CONVERGENCE: 'Có liên kết DOM; SigLIP2 chưa khả dụng',
+      STRUCTURAL_CONVERGENCE_SIGLIP_UNAVAILABLE: 'Có liên kết DOM; SigLIP2 chưa khả dụng',
+      PARTIAL_CONVERGENCE_CAPTION_MISMATCH: 'Có liên kết DOM nhưng ảnh chưa khớp ngữ cảnh',
+      CAPTION_MISMATCH: 'Ảnh chưa khớp với ngữ cảnh mô tả',
+      BRANCH_CONVERGENCE: 'Hai nhánh cùng cảnh báo; chưa thấy liên kết ảnh–hành động',
+      BRANCH_CONVERGENCE_NO_LINKED_ACTION: 'Hai nhánh cùng cảnh báo; chưa thấy liên kết ảnh–hành động',
+      NO_JOINT_SUPPORT: 'Chưa đủ bằng chứng để ghép cặp',
+      SINGLE_MODALITY_SIGNAL: 'Chỉ một modality có tín hiệu',
+      NO_CONVERGING_EVIDENCE: 'Chưa có tín hiệu hội tụ',
+    };
+    const jointRows = (joint?.media_evidence || []).map(item => {
+      const score = item.deepfake_score == null ? '' : ' (' + escapeHtml(String(item.deepfake_score)) + '/100)';
+      const imageText = item.image_text_match == null
+        ? 'chưa có kết quả'
+        : (item.image_text_match ? 'khớp' : 'không khớp') + ' (logit ' + escapeHtml(String(item.image_text_logit)) + ')';
+      const action = item.action_text ? ' · "' + escapeHtml(String(item.action_text)) + '"' : '';
+      return '<div class="fusion-evidence-row">Ảnh ' + escapeHtml(String(item.media_id || ''))
+        + ' · Deepfake: ' + (item.deepfake_flag ? 'có cờ' : 'không có cờ') + score
+        + ' · DOM: ' + escapeHtml(String(item.dom_link || 'không rõ'))
+        + ' · hành động nhạy cảm: ' + (item.sensitive_action_flag ? 'có' : 'không') + action
+        + ' · SigLIP2: ' + imageText
+        + ' · kết quả: ' + escapeHtml(String(jointLabels[item.decision] || item.decision || 'chưa phân loại'))
+        + '</div>';
+    }).join('');
+    const jointPanel = joint?.decision
+      ? '<div class="detail-section multimodal-fusion-card"><div class="detail-section-title">Hợp nhất bằng chứng đa phương thức</div>'
+        + '<div class="module-score-label">' + escapeHtml(String(jointLabels[joint.decision] || joint.decision))
+        + ' · phân loại heuristic, không phải xác suất</div>'
+        + '<div class="signal-desc">Phishing: ' + (joint.components?.page_phishing_flag ? 'có tín hiệu' : 'chưa có tín hiệu')
+        + ' · Deepfake: ' + escapeHtml(String(joint.components?.media_completed_count ?? 0)) + '/'
+        + escapeHtml(String(joint.components?.media_results_count ?? 0)) + ' ảnh có kết quả'
+        + ' · ngữ cảnh ảnh: ' + escapeHtml(String(joint.components?.method_for_image_text || 'DOM_HEURISTIC')) + '</div>'
+        + (jointRows || '<div class="empty-detail-desc">Chưa có ảnh hoàn tất để ghép với kết quả trang.</div>')
+        + '<div class="empty-detail-desc">' + escapeHtml(String(joint.limitation || 'Mức hội tụ chưa được hiệu chuẩn trên tập trang–ảnh ghép cặp.')) + '</div></div>'
+      : '';
     const statusParts = [];
     if (!dfItems.length && deepfakeResult?.explanation?.message) {
       statusParts.push(`Ảnh & video: ${deepfakeResult.explanation.message}`);
@@ -785,6 +830,7 @@ const UI = {
     if (fusionNote) {
       parts.push(`<div class="xai-summary-note">${escapeHtml(fusionNote)}</div>`);
     }
+    if (jointPanel) parts.push(jointPanel);
     if (totalAvailable > 4) {
       parts.push(`<div class="xai-more-hint">Đang tóm tắt ${Math.min(highlights.length, totalAvailable)}/${totalAvailable} dấu hiệu chính. Bấm “Chi tiết →” ở mỗi thẻ trên để xem đầy đủ.</div>`);
     }
@@ -1402,51 +1448,50 @@ async function scanSelectedImages({ retryFailedOnly = false } = {}) {
   }
 }
 
-function dataUrlFromBlob(blob) {
+function waitForScanOperation(operation, signal, timeoutMs, timeoutMessage) {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error('Không thể đọc frame video.'));
-    reader.readAsDataURL(blob);
+    let settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const timer = setTimeout(() => finish(new Error(timeoutMessage)), timeoutMs);
+    if (signal?.aborted) {
+      finish(new DOMException('Đã hủy thao tác.', 'AbortError'));
+      return;
+    }
+    signal?.addEventListener('abort', () => finish(new DOMException('Đã hủy thao tác.', 'AbortError')), { once: true });
+    Promise.resolve().then(operation).then(value => finish(null, value)).catch(error => finish(error));
   });
 }
 
-async function captureVisibleVideoFrame(tab, video, timestamp, segmentStart, segmentEnd) {
-  const position = await sendPageMessage(tab.id, {
-    action: 'seekVideoForCapture', id: video.id, timestamp, segmentStart, segmentEnd,
+async function captureVideoFrameFromPage(tab, video, timestamp, segmentStart, segmentEnd) {
+  const frame = await sendPageMessage(tab.id, {
+    action: 'captureVideoFrameForAnalysis', id: video.id, timestamp, segmentStart, segmentEnd,
   }, tab.url);
-  if (!position?.ok) throw new Error(position?.error || 'Không thể tua video đến frame đã chọn.');
-  const screenshot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 90 });
-  const bitmap = await createImageBitmap(await (await fetch(screenshot)).blob());
+  if (!frame?.ok || !frame.data_url) {
+    throw new Error(frame?.error || 'Không thể đọc frame trực tiếp từ video.');
+  }
+  const bitmap = await createImageBitmap(await (await fetch(frame.data_url)).blob());
   try {
-    const { x, y, width, height } = position.rect;
-    const sx = bitmap.width / position.viewportWidth;
-    const sy = bitmap.height / position.viewportHeight;
-    const left = Math.max(0, x);
-    const top = Math.max(0, y);
-    const right = Math.min(position.viewportWidth, x + width);
-    const bottom = Math.min(position.viewportHeight, y + height);
-    if (right <= left || bottom <= top) throw new Error('Video nằm ngoài vùng hiển thị.');
-    const sourceX = left * sx;
-    const sourceY = top * sy;
-    const sourceWidth = (right - left) * sx;
-    const sourceHeight = (bottom - top) * sy;
-    const scale = Math.min(1, 1280 / sourceWidth, 720 / sourceHeight);
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(sourceWidth * scale));
-    canvas.height = Math.max(1, Math.round(sourceHeight * scale));
-    const context = canvas.getContext('2d');
-    context.drawImage(bitmap, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
-    const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-    const filter = await YuNetClientFilter.hasFace(imageData);
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('Không tạo được bộ đệm lọc frame.');
+    context.drawImage(bitmap, 0, 0);
+    const filter = await YuNetClientFilter.hasFace(context.getImageData(0, 0, canvas.width, canvas.height));
     if (!filter.found) {
-      return { timestamp_seconds: position.timestampSeconds, client_face_found: false, client_filter_ms: filter.elapsedMs };
+      return { timestamp_seconds: frame.timestampSeconds, client_face_found: false, client_filter_ms: filter.elapsedMs };
     }
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
-    if (!blob) throw new Error('Không mã hóa được frame video.');
     return {
-      data_url: await dataUrlFromBlob(blob), timestamp_seconds: position.timestampSeconds,
-      client_face_found: true, client_filter_ms: filter.elapsedMs
+      data_url: frame.data_url,
+      timestamp_seconds: frame.timestampSeconds,
+      client_face_found: true,
+      client_filter_ms: filter.elapsedMs,
     };
   } finally {
     bitmap.close();
@@ -1472,7 +1517,7 @@ async function scanSelectedVideo() {
   }
   const tab = State.currentTabId && chrome.tabs?.get
     ? await chrome.tabs.get(State.currentTabId) : await safeGetActiveTab();
-  if (!tab.id || typeof chrome === 'undefined' || !chrome.tabs?.captureVisibleTab) {
+  if (!tab.id || typeof chrome === 'undefined' || !chrome.tabs?.sendMessage) {
     renderMediaScanner('Trình duyệt không cho phép chụp frame từ tab hiện tại.');
     return;
   }
@@ -1480,8 +1525,6 @@ async function scanSelectedVideo() {
     renderMediaScanner('Đã hủy gửi frame tới API từ xa.');
     return;
   }
-  const scannerTabId = State.scannerTabId;
-  if (scannerTabId && chrome.tabs?.update) await chrome.tabs.update(tab.id, { active: true });
   const frameCount = 10;
   State.isScanning = true;
   State.mediaAbortController = new AbortController();
@@ -1506,9 +1549,14 @@ async function scanSelectedVideo() {
       if (State.mediaAbortController.signal.aborted) break;
       const timestamp = start + (end - start) * ((index + 0.5) / frameCount);
       State.mediaStatuses.set(video.id, 'extracting');
-      State.mediaProgress = `Đang sàng lọc frame ${index + 1}/${frameCount} ở trình duyệt · có mặt ${frames.length} · bỏ qua ${rejectedFrames} · đoạn ${formatDuration(start)}–${formatDuration(end)}`;
+      State.mediaProgress = 'Đang đọc frame ' + (index + 1) + '/' + frameCount + ' trực tiếp từ video · có mặt ' + frames.length + ' · bỏ qua ' + rejectedFrames + ' · đoạn ' + formatDuration(start) + '–' + formatDuration(end);
       renderMediaScanner();
-      const frame = await captureVisibleVideoFrame(tab, video, timestamp, start, end);
+      const frame = await waitForScanOperation(
+        () => captureVideoFrameFromPage(tab, video, timestamp, start, end),
+        State.mediaAbortController.signal,
+        25000,
+        'Frame ' + (index + 1) + '/10 không phản hồi sau 25 giây. Video có thể bị CORS/DRM chặn hoặc không còn sẵn sàng.',
+      );
       if (Number.isFinite(frame.client_filter_ms)) filterTimes.push(frame.client_filter_ms);
       if (frame.client_face_found && frame.data_url) frames.push({ data_url: frame.data_url, timestamp_seconds: frame.timestamp_seconds });
       else rejectedFrames += 1;
@@ -1581,7 +1629,12 @@ async function scanSelectedVideo() {
       await persistMediaResults();
     }
   } finally {
-    try { await sendPageMessage(tab.id, { action: 'restoreVideoAfterCapture', id: video.id }, tab.url); } catch { }
+    try {
+      await waitForScanOperation(
+        () => sendPageMessage(tab.id, { action: 'restoreVideoAfterCapture', id: video.id }, tab.url),
+        null, 5000, 'Không thể khôi phục trạng thái video đúng hạn.',
+      );
+    } catch { }
     await ApiService.finishMediaSession(State.mediaSessionId);
     State.mediaSessionId = null;
     State.isScanning = false;
@@ -1590,9 +1643,6 @@ async function scanSelectedVideo() {
     State.mediaAbortController = null;
     State.mediaSegment = null;
     stopMediaElapsedTimer();
-    if (scannerTabId && chrome.tabs?.update) {
-      try { await chrome.tabs.update(scannerTabId, { active: true }); } catch { }
-    }
     renderMediaScanner();
   }
 }
@@ -2076,7 +2126,15 @@ async function runScan() {
     const [media, pageData] = await Promise.all([discoverMedia(), collectPageScanInput(tab)]);
     State.mediaItems = media;
     document.getElementById('riskStatusText').textContent = 'Đang sàng lọc ảnh phù hợp trên trang…';
-    const images = await selectSmartScanImages(media, MAX_SCAN_IMAGES);
+    const images = (await selectSmartScanImages(media, MAX_SCAN_IMAGES)).map(selected => {
+      const source = media.find(item => item.id === selected.id) || {};
+      return {
+        ...selected,
+        context_text: source.context_text || source.alt || '',
+        action_text: source.action_text || '',
+        same_action_container: Boolean(source.same_action_container),
+      };
+    });
     document.getElementById('riskStatusText').textContent = 'Đang gửi dữ liệu tới dịch vụ phân tích…';
     const fusion = await ApiService.analyzeFusion(State.currentUrl, images, pageData);
     const deepfakeResult = branchResponse(fusion, 'deepfake');
@@ -2182,12 +2240,40 @@ async function runPhishingOnly() {
 // ============================================================
 // BACKEND HEALTH CHECK
 // ============================================================
+function syncDeepfakeDetectorOptions(health) {
+  const select = document.getElementById('deepfakeDetector');
+  if (!select) return;
+  const configured = Array.isArray(health?.model?.configured_models)
+    ? health.model.configured_models.filter(name => typeof name === 'string' && name.trim())
+    : [];
+  if (!configured.length) return;
+
+  const requested = State.settings.deepfakeDetector || select.value;
+  const fallback = health.model.default_detector || configured[0];
+  const labels = {
+    dinov2_frequency: 'DINOv2 ViT-B/14 + DCT · seed 42',
+    xception_frequency_v2: 'Xception + DCT',
+    resnet18_best_model: 'ResNet18 · best_model.pth',
+  };
+  select.replaceChildren();
+  configured.forEach(name => {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = labels[name] || name;
+    select.appendChild(option);
+  });
+  select.value = configured.includes(requested) ? requested
+    : configured.includes(fallback) ? fallback : configured[0];
+  State.settings.deepfakeDetector = select.value;
+}
+
 async function checkBackend() {
   const dot = document.getElementById('backendDot');
   const status = document.getElementById('backendStatus');
 
   try {
     const health = await ApiService.checkHealth(State.settings.apiEndpoint);
+    syncDeepfakeDetectorOptions(health);
     dot.className = 'model-dot connected';
     const modules = health.modules || {};
     const describe = item => item?.loaded ? 'Sẵn sàng' : 'Chưa sẵn sàng';
@@ -2252,6 +2338,7 @@ async function loadSettings() {
   }
 
   document.getElementById('apiEndpoint').value = State.settings.apiEndpoint;
+  document.getElementById('deepfakeDetector').value = State.settings.deepfakeDetector;
   document.getElementById('toggleDeepfake').checked = State.settings.enableDeepfake;
   document.getElementById('togglePhishing').checked = State.settings.enablePhishing;
   document.getElementById('toggleAutoScan').checked = false;
@@ -2271,6 +2358,7 @@ async function saveSettings() {
     autoScan: false,
     showXai: document.getElementById('toggleXai').checked,
     riskThreshold: parseInt(document.getElementById('riskThreshold').value, 10) || CONFIG.RISK_THRESHOLD,
+    deepfakeDetector: document.getElementById('deepfakeDetector').value || State.settings.deepfakeDetector,
   };
   await safeStorageSet({ deepguard_settings: State.settings });
   applyModuleSettings();
@@ -2300,7 +2388,8 @@ if (MEDIA_SCAN_HANDOFF_ID) document.documentElement.classList.add('scanner-tab')
 
 document.addEventListener('DOMContentLoaded', async () => {
   await loadSettings();
-  await checkBackend();
+  // Health status should not delay opening or interacting with the popup.
+  void checkBackend();
   let pendingPersistentScan = false;
 
   let hasCachedResult = false;

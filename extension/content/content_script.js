@@ -38,6 +38,11 @@ function collectMediaItems() {
       } catch { /* Keep unusual page URL formats as reported by the DOM. */ }
       if (seenImages.has(imageUrl)) return;
       seenImages.add(imageUrl);
+      const figure = img.closest('figure');
+      const container = img.closest('figure, article, li, [role="listitem"]') || img.parentElement;
+      const caption = figure?.querySelector('figcaption')?.textContent || '';
+      const nearby = container?.querySelector('h1, h2, h3, p')?.textContent || '';
+      const action = img.closest('a, button') || container?.querySelector('a[href], button, form button');
       media.push({
         id: `img_${i}`,
         src: imageUrl,
@@ -46,6 +51,11 @@ function collectMediaItems() {
         width: img.naturalWidth || width,
         height: img.naturalHeight || height,
         alt: extractMediaLabel(img),
+        context_text: (caption || img.alt || img.title || nearby).trim().slice(0, 240),
+        action_text: (action?.textContent || '').trim().slice(0, 120),
+        same_action_container: Boolean(action && (
+          img.closest('a, button') || (container && container !== document.body && container.contains(action))
+        )),
         loaded: img.complete && img.naturalWidth > 0,
       });
     }
@@ -135,7 +145,7 @@ async function seekVideoForCapture(id, timestamp, segmentStart, segmentEnd) {
       video.addEventListener('error', onError, { once: true });
     });
   }
-  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
   if (video.currentTime < segmentStart || video.currentTime > segmentEnd) {
     throw new Error('Không thể tua chính xác tới frame nằm trong đoạn đã chọn.');
   }
@@ -146,6 +156,50 @@ async function seekVideoForCapture(id, timestamp, segmentStart, segmentEnd) {
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
     timestampSeconds: video.currentTime,
+  };
+}
+
+async function captureVideoFrameForAnalysis(id, timestamp, segmentStart, segmentEnd) {
+  const position = await seekVideoForCapture(id, timestamp, segmentStart, segmentEnd);
+  const video = getVideoById(id);
+  if (!video || video.videoWidth < 2 || video.videoHeight < 2) {
+    throw new Error('Video chưa có frame giải mã được.');
+  }
+  const style = getComputedStyle(video);
+  const rect = video.getBoundingClientRect();
+  const visible = style.display !== 'none' && style.visibility !== 'hidden'
+    && Number(style.opacity || 1) > 0 && rect.width > 1 && rect.height > 1
+    && rect.right > 0 && rect.bottom > 0
+    && rect.left < window.innerWidth && rect.top < window.innerHeight;
+  if (!visible) throw new Error('Video đang ẩn hoặc nằm ngoài vùng nhìn thấy.');
+
+  const scale = Math.min(1, 1280 / video.videoWidth, 720 / video.videoHeight);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('Không tạo được bộ đệm để đọc frame video.');
+
+  let blob;
+  try {
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+  } catch (error) {
+    throw new Error('Trình duyệt chặn đọc frame video (có thể do CORS/DRM): ' + error.message);
+  }
+  if (!blob) throw new Error('Không mã hóa được frame video (có thể do CORS/DRM).');
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Không thể đọc frame video đã chụp.'));
+    reader.readAsDataURL(blob);
+  });
+  return {
+    ok: true,
+    data_url: dataUrl,
+    timestampSeconds: position.timestampSeconds,
+    width: canvas.width,
+    height: canvas.height,
   };
 }
 
@@ -301,7 +355,7 @@ function publishChangedMedia() {
   clearTimeout(mediaObserverTimer);
   mediaObserverTimer = setTimeout(() => {
     const media = collectMediaItems();
-    const signature = JSON.stringify(media.map(({ id, src, type, width, height, duration }) => ({ id, src, type, width, height, duration })));
+    const signature = JSON.stringify(media.map(({ id, src, type, width, height, duration, context_text, action_text, same_action_container }) => ({ id, src, type, width, height, duration, context_text, action_text, same_action_container })));
     if (signature === lastPublishedMediaSignature) return;
     lastPublishedMediaSignature = signature;
     chrome.runtime.sendMessage({ action: 'mediaItemsChanged', media }).catch(() => { });
@@ -311,7 +365,7 @@ function publishChangedMedia() {
 if (document.documentElement && typeof MutationObserver !== 'undefined') {
   const observer = new MutationObserver(publishChangedMedia);
   observer.observe(document.documentElement, {
-    childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'poster'],
+    childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'poster', 'alt', 'aria-label'],
   });
 }
 
@@ -330,7 +384,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.action === 'getMediaItems') {
     const media = collectMediaItems();
-    lastPublishedMediaSignature = JSON.stringify(media.map(({ id, src, type, width, height, duration }) => ({ id, src, type, width, height, duration })));
+    lastPublishedMediaSignature = JSON.stringify(media.map(({ id, src, type, width, height, duration, context_text, action_text, same_action_container }) => ({ id, src, type, width, height, duration, context_text, action_text, same_action_container })));
     sendResponse({ media });
   }
   if (msg.action === 'getVideoMetadata') {
@@ -351,6 +405,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.action === 'seekVideoForCapture') {
     seekVideoForCapture(msg.id, msg.timestamp, msg.segmentStart, msg.segmentEnd).then(data => sendResponse({ ok: true, ...data }))
+      .catch(error => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+  if (msg.action === 'captureVideoFrameForAnalysis') {
+    captureVideoFrameForAnalysis(msg.id, msg.timestamp, msg.segmentStart, msg.segmentEnd)
+      .then(data => sendResponse(data))
       .catch(error => sendResponse({ ok: false, error: error.message }));
     return true;
   }

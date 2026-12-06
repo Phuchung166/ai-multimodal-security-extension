@@ -1,4 +1,4 @@
-"""Deepfake adapter for the selected seed-42 Xception + DCT model."""
+"""Deepfake adapter for the selected Xception + DCT model version."""
 from __future__ import annotations
 
 import base64
@@ -28,7 +28,11 @@ class DeepfakeAdapter:
     def _version(self) -> str:
         configured = self.settings.deepfake_model_version
         if not configured or configured == "deepfake-unconfigured":
-            configured = "xception-frequency-v2-seed42-onnx"
+            configured = (
+                "xception-frequency-v2-deepfakefusion-399k-seed42-onnx"
+                if self.model_name == "xception_frequency_v2_deepfakefusion"
+                else "xception-frequency-v2-seed42-onnx"
+            )
         return self.model_version_override or configured
 
     def _weights_path(self):

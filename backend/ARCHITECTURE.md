@@ -5,9 +5,10 @@
 - **Extension Manifest V3:** popup nhận thao tác, Content Script lấy snapshot DOM và media, service worker xử lý sự kiện tab và badge. `MutationObserver` cập nhật danh sách ảnh/video khi trang thay đổi.
 - **YuNet ở client:** popup dùng ONNX Runtime Web/WASM để lọc frame video. Session được giữ lại giữa các frame; thời gian khởi tạo được tách khỏi thời gian warm inference. Chỉ frame qua lọc được gửi cho RetinaFace. Mục tiêu dưới 25 ms/frame chưa được xác nhận trên thiết bị triển khai.
 - **FastAPI:** schema kiểm tra payload và giới hạn request. Pipeline gọi adapter Deepfake hoặc Phishing. REST API là đường giao tiếp; không có Triton hoặc TensorRT trong cấu hình này.
-- **Deepfake adapter:** suy luận bằng ONNX Runtime từ graph Xception + block-DCT đã xuất từ checkpoint seed 42; đầu vào là từng crop RGB 380 × 380 và đầu ra là `fused`. RetinaFace cũng chạy bằng ONNX Runtime để tìm tối đa 10 mặt có hộp phát hiện lớn nhất, mở rộng từng hộp 30% và tạo crop. Mỗi mặt được chấm riêng; điểm ảnh là điểm cao nhất trong các mặt đã xử lý. Ảnh có hơn 10 mặt có thể bỏ qua các mặt nhỏ hơn; ảnh đám đông chưa được đánh giá. Không thấy mặt thì trả `NO_DATA`. Checkpoint H5 vẫn được giữ làm nguồn đối chiếu và dựng Grad-CAM bằng Keras; H5 không tham gia đường suy luận lấy điểm.
+- **Deepfake adapter:** mặc định nạp checkpoint Keras DINOv2 ViT-B/14 + block-DCT, seed 42; đầu vào là crop RGB 380 × 380 và đầu ra là fused. Checkpoint được cung cấp ngoài repository tại DINOV2_CHECKPOINT_PATH; sidecar JSON cho phép kiểm tra SHA-256 và ghi provenance. RetinaFace chạy ONNX Runtime để tìm tối đa 10 khuôn mặt, mở rộng hộp phát hiện 30%, rồi chấm từng crop. Điểm ảnh lấy từ khuôn mặt có điểm cao nhất; phản hồi giữ bbox và điểm riêng của từng mặt. DINOv2 tạo Grad-CAM trên bản đồ đặc trưng DCT-8 12 × 12. Ảnh có hơn 10 mặt có thể bỏ qua mặt nhỏ hơn; ảnh đám đông chưa được đánh giá.
 - **Phishing adapter:** đọc `winner` và `fallback` từ `modulePhishing/bundle/runtime.json`; hiện nạp `tfidf_full_vn_6x.joblib` khi có HTML dùng được và `tfidf_url.joblib` khi thiếu/không dùng được HTML. Parser và preprocessing đi cùng bundle. Adapter kiểm tra SHA-256 của artifact model trước khi nạp.
-- **Fusion engine:** kết quả của hai nhánh được giữ riêng. `FUSION_STRATEGY=disabled` cho tới khi có tập dữ liệu ghép cặp, calibration và kiểm định độc lập.
+- **ON-4C evidence fusion:** route Full Scan bổ sung lớp luật phân loại bằng bốn nhóm bằng chứng: tín hiệu Phishing, kết quả Deepfake theo ảnh, quan hệ ảnh–hành động trong DOM và tùy chọn so khớp ảnh–ngữ cảnh bằng SigLIP2. Nhãn đầu ra mô tả mức hội tụ, không phải xác suất hay kết luận nhân quả. Khi thiếu SigLIP2, lớp này tiếp tục báo cáo bằng chứng cấu trúc và nêu rõ thành phần chưa có.
+- **FusionEngine:** FUSION_STRATEGY=disabled vẫn áp dụng cho điểm rủi ro vô hướng; không trả combined_score hoặc risk_level tổng hợp cho đến khi có tập trang–media ghép cặp để huấn luyện, hiệu chuẩn và kiểm định.
 
 ## API hiện có
 
@@ -18,17 +19,17 @@
 | POST | `/api/v1/deepfake/analyze` | Phân tích tối đa 10 ảnh trong một yêu cầu. |
 | POST | `/api/v1/deepfake/video/analyze` | Phân tích tối đa 10 frame từ đoạn video không quá 120 giây. |
 | POST | `/api/v1/phishing/analyze` | Phân tích URL, HTML snapshot, text và thống kê DOM. |
-| POST | `/api/v1/fusion/analyze` | Điều phối hai nhánh; không tạo điểm chung khi fusion đang tắt. |
+| POST | `/api/v1/fusion/analyze` | Điều phối hai nhánh và trả nhãn ON-4C; điểm rủi ro vô hướng của FusionEngine vẫn tắt. |
 
 Phản hồi phân biệt `COMPLETED`, `PARTIAL`, `NO_DATA`, `MODEL_NOT_CONFIGURED`, `MODEL_ERROR`, `MOCK` và các trạng thái phiên. Client chỉ hiển thị nhãn khi model trả dự đoán hợp lệ; trạng thái thiếu hoặc lỗi không được xem là an toàn.
 
 ## Luồng Deepfake
 
 1. Người dùng chọn ảnh hoặc video trong popup. Quét video giới hạn 10 thời điểm trong đoạn được chọn.
-2. Với video HTML5 đang hiển thị, Content Script tua video và trả vị trí vùng video. Popup chụp tab, cắt frame bằng Canvas API rồi chạy YuNet.
+2. Với video HTML5 đang hiển thị, Content Script tua và đọc trực tiếp phần tử video qua Canvas API; popup chạy YuNet trên frame. Nguồn bị CORS/DRM chặn hoặc không hiển thị được trả lỗi cho media đó.
 3. Nếu có ít hơn ba frame qua bộ lọc, popup trả `NO_DATA` và không gửi frame lên server.
 4. Backend gọi RetinaFace trên frame ứng viên, giữ tối đa 10 mặt có hộp phát hiện lớn nhất, mở rộng mỗi hộp 30% rồi resize từng crop RGB về 380 × 380. Nếu có hơn 10 mặt, các mặt nhỏ hơn không được chấm; ảnh đông người chưa được đánh giá.
-5. Adapter gọi ONNX riêng cho từng mặt. Điểm ảnh/frame là điểm cao nhất của các mặt. Score được đánh dấu chưa hiệu chuẩn cho miền web.
+5. Adapter DINOv2 + block-DCT chấm từng mặt. Điểm ảnh/frame là điểm cao nhất trong các mặt đã xử lý. Score được đánh dấu chưa hiệu chuẩn cho miền web.
 6. Kết quả kèm bbox, số mặt, điểm từng mặt, trạng thái, timestamp, thời gian xử lý và Grad-CAM theo từng mặt nếu tạo được.
 
 Ảnh tĩnh hiện chưa qua YuNet; backend tự chạy RetinaFace cho mọi mặt phát hiện được. Iframe video được liệt kê theo metadata nhưng chưa có đường trích frame trong iframe.

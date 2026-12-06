@@ -2,7 +2,8 @@
 
 FastAPI cung cấp API cho hai adapter đã cấu hình trong repository:
 
-- Deepfake: suy luận ONNX Runtime từ graph Xception + block-DCT ở `../moduleDeepfake/weights/xception_frequency_v2_selected.onnx`; checkpoint H5 cùng thư mục dùng cho Grad-CAM tham chiếu.
+- Deepfake: mặc định dùng adapter DINOv2 ViT-B/14 + block-DCT với checkpoint Keras tại ../moduleDeepfake/weights/dinov2_frequency_selected.keras. Đặt checkpoint và sidecar .json theo đường dẫn DINOV2_CHECKPOINT_PATH; mã SHA-256 trong sidecar được kiểm tra khi nạp. Trọng số không nằm trong Git. Có thể chọn model đã khai báo trong /health từ phần Cài đặt của extension.
+  Để khôi phục checkpoint từ output Kaggle, chạy `python ../moduleDeepfake/extract_dinov2_checkpoint.py --archive <output.zip>` từ thư mục backend; script xác minh SHA-256 và sinh sidecar provenance.
 - Ảnh có nhiều mặt: RetinaFace chấm riêng tối đa 10 khuôn mặt có hộp phát hiện lớn nhất; điểm ảnh là điểm cao nhất trong số mặt đã chấm. API trả bbox, điểm, nhãn và heatmap theo từng mặt nếu Grad-CAM khả dụng. Nếu có hơn 10 mặt, các mặt nhỏ hơn có thể bị bỏ qua; ảnh đám đông chưa được đánh giá.
 - Phishing: model chính `tfidf_full_vn_6x.joblib` cùng URL fallback `tfidf_url.joblib`, được chọn/calibrate trong `../modulePhishing/bundle/runtime.json`.
 - Heuristic Phishing đối chiếu chính xác URL với snapshot OpenPhish Community ở `../modulePhishing/data/openphish_community.txt`. Tải/cập nhật snapshot bằng `python scripts/update_phishing_feed.py` từ thư mục `backend`. File snapshot bị `.gitignore` loại khỏi Git; feed quá 36 giờ không được dùng. Đối chiếu cục bộ không truy cập URL đang quét. Một số giá trị query nhạy cảm bị lọc trước khi gửi API, nên feed entry phụ thuộc vào giá trị bị lọc có thể không khớp.
@@ -34,6 +35,8 @@ Test API dùng adapter giả; test artifact nạp model ONNX và bundle Phishing
 
 `/health` báo riêng trạng thái Deepfake và Phishing. Model không nạp được, thiếu ảnh/mặt hoặc lỗi suy luận phải giữ trạng thái phù hợp; các trường hợp đó không được đổi thành nhãn “an toàn”. Nhánh Phishing dùng ngưỡng và calibration trong bundle; kết quả có phạm vi cohort nguồn.
 
-`FUSION_STRATEGY=disabled` là cấu hình mặc định. Backend trả kết quả hai nhánh riêng cho tới khi có tập dữ liệu ghép cặp và chiến lược fusion được hiệu chuẩn, kiểm định độc lập.
+Full Scan trả thêm multimodal_fusion: bộ luật ON-4C đối chiếu cảnh báo Phishing, kết quả Deepfake theo từng ảnh, quan hệ ảnh–hành động trong DOM và tùy chọn logit ảnh–chữ từ SigLIP2. Đây là nhãn hội tụ bằng chứng, không phải xác suất. SigLIP2 là tùy chọn; đặt preset cục bộ bằng SIGLIP2_MODEL_DIR hoặc tải preset bằng python scripts/download_siglip2.py. Backend giới hạn tối đa hai phép so khớp ảnh–chữ mỗi lượt.
+
+FUSION_STRATEGY=disabled vẫn giữ nguyên đối với điểm rủi ro vô hướng của FusionEngine: chưa bật combined_score hay risk_level tổng hợp nếu chưa có tập dữ liệu trang–media ghép cặp để fit, hiệu chuẩn và kiểm định độc lập. Nhãn ON-4C không được hiểu là điểm xác suất.
 
 Xem [ARCHITECTURE.md](ARCHITECTURE.md) để biết luồng xử lý, hợp đồng API và giới hạn triển khai.

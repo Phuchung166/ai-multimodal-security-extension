@@ -1,0 +1,26 @@
+{
+  "model": "DINOv2 ViT-B/14 + multi-scale block-DCT(8,16)",
+  "checkpoint_file": "dinov2_frequency_selected.keras",
+  "checkpoint_sha256": "4fff543e2a64ed2c0a28447bf393b4fe54c554479273b088a79cc5fc1a0df9d2",
+  "source_archive": "results (1).zip",
+  "source_member": "deepfake_hidf_200k_segdeep/models/hidf_200k_segdeep_dinov2_frequency_fine_lr_5e-6/best_1796285312531939178.keras",
+  "selected_run": "hidf_200k_segdeep_dinov2_frequency_fine_lr_5e-6",
+  "best_epoch": 3,
+  "validation_roc_auc": 0.9815964444444444,
+  "training_seed": 42,
+  "input_shape": [
+    null,
+    380,
+    380,
+    3
+  ],
+  "outputs": [
+    "fused",
+    "frequency"
+  ],
+  "runtime": {
+    "tensorflow": "2.21.0",
+    "keras": "3.13.2",
+    "keras_hub": "0.26.0"
+  }
+}

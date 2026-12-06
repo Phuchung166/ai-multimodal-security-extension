@@ -24,13 +24,14 @@ class Settings(BaseSettings):
 
     # ── Model ───────────────────────────────────────────────
     model_weights_dir: Path = Path("./models/weights")
-    active_model: str = "xception_frequency_v2"
+    active_model: str = "dinov2_frequency"
+    deepfake_default_detector: str | None = None
     deepfake_threshold: float = 0.5
     deepfake_model_dir: Path = Path(__file__).resolve().parent.parent / "moduleDeepfake"
     phishing_model_dir: Path = Path(__file__).resolve().parent.parent / "modulePhishing"
-    deepfake_model_version: str = "xception-frequency-v2-seed42-onnx"
+    deepfake_model_version: str = "dinov2-vit-b14-frequency-hidf-gravex-segdeep-seed42"
     phishing_model_version: str = "phishing-unconfigured"
-    deepfake_adapter: str = "services.model_adapters.deepfake:DeepfakeAdapter"
+    deepfake_adapter: str = "services.model_adapters.dinov2:Dinov2Adapter"
     phishing_adapter: str = "services.model_adapters.phishing:PhishingAdapter"
     # Optional per-branch model lists. When present, each configured adapter is
     # run and reported separately; a mean score remains explicitly uncalibrated.
@@ -40,6 +41,10 @@ class Settings(BaseSettings):
     # A fusion strategy is opt-in and must return validation/calibration metadata.
     # Leave disabled until a strategy has been validated against held-out data.
     fusion_strategy: str = "disabled"
+    siglip2_model_dir: Path = Path(__file__).resolve().parent / "models" / "siglip2_base_patch16_224"
+    dinov2_checkpoint_path: Path = (
+        Path(__file__).resolve().parent.parent / "moduleDeepfake" / "weights" / "dinov2_frequency_selected.keras"
+    )
 
     # Provisional, transparent Phishing heuristics. These are independent from
     # model scores and must be calibrated against a validation dataset later.
@@ -76,6 +81,8 @@ class Settings(BaseSettings):
     backbone_sizes: dict = {
         "xception": 299,
         "xception_frequency_v2": 380,
+        "xception_frequency_v2_deepfakefusion": 380,
+        "dinov2_frequency": 380,
         "resnet50": 224,
         "efficientnet_b4": 380,
         "mobilenetv3_large": 224,
@@ -94,6 +101,25 @@ class Settings(BaseSettings):
                           Path(__file__).resolve().parent.parent / value)
             resolved = next((candidate.resolve() for candidate in candidates if candidate.is_dir()), candidates[1].resolve())
             setattr(self, name, resolved)
+        if not self.dinov2_checkpoint_path.is_absolute():
+            candidates = (
+                Path.cwd() / self.dinov2_checkpoint_path,
+                self.deepfake_model_dir / self.dinov2_checkpoint_path,
+                Path(__file__).resolve().parent / self.dinov2_checkpoint_path,
+            )
+            self.dinov2_checkpoint_path = next(
+                (candidate.resolve() for candidate in candidates if candidate.is_file()),
+                candidates[1].resolve(),
+            )
+        if not self.siglip2_model_dir.is_absolute():
+            candidates = (
+                Path.cwd() / self.siglip2_model_dir,
+                Path(__file__).resolve().parent / self.siglip2_model_dir,
+            )
+            self.siglip2_model_dir = next(
+                (candidate.resolve() for candidate in candidates if candidate.is_dir()),
+                candidates[1].resolve(),
+            )
         return self
 
     @model_validator(mode="after")

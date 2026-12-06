@@ -149,6 +149,7 @@ class FusionRequest(BaseModel):
     url: str = Field(min_length=1, max_length=4096)
     model_url: Optional[str] = Field(default=None, max_length=4096)
     media: list[dict] = Field(default_factory=list, max_length=10)
+    detector_model: Optional[str] = Field(default=None, min_length=1, max_length=120)
     content: str = Field(default="", max_length=20000)
     html_snapshot: str = Field(default="", max_length=1_000_000)
     dom: dict = Field(default_factory=dict)
@@ -177,6 +178,8 @@ class FusionResponse(BaseModel):
     deepfake: dict = Field(default_factory=dict)
     phishing: dict = Field(default_factory=dict)
     branches: dict = Field(default_factory=dict)
+    media_relation: dict = Field(default_factory=dict)
+    multimodal_fusion: dict = Field(default_factory=dict)
     processing_time_ms: Optional[float] = None
 
     @model_validator(mode="after")

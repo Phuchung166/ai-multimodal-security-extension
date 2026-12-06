@@ -64,7 +64,7 @@ async def download_image(url: str) -> np.ndarray | None:
         return None
 
 
-async def _analyze_single_media(item: MediaItem) -> MediaResult:
+async def _analyze_single_media(item: MediaItem, detector_model: str | None = None) -> MediaResult:
     started = time.perf_counter()
     if item.type != "image":
         return MediaResult(id=item.id, src=item.src, type=item.type, deepfake_score=None,
@@ -78,7 +78,7 @@ async def _analyze_single_media(item: MediaItem) -> MediaResult:
                            error="Không thể tải hoặc giải mã ảnh này (có thể trang nguồn chặn tải hoặc ảnh không hợp lệ).", face_detected=False,
                            explanation=ExplanationBundle(message="Chưa có giải thích vì không đọc được dữ liệu ảnh."))
     try:
-        adapter = get_deepfake_adapter()
+        adapter = get_deepfake_adapter(detector_model)
         prediction = await asyncio.to_thread(adapter.predict, image)
     except Exception:
         logger.exception("[DeepfakePipeline] Model adapter failed")
@@ -147,7 +147,9 @@ async def analyze_deepfake(request: DeepfakeRequest) -> DeepfakeResponse:
                                 media_count=0, flagged_count=0, items=[], xai=XAIResult(factors=[]),
                                 model_version="", error="No image was selected.",
                                 explanation=ExplanationBundle(message="No media was available to explain."))
-    results = await asyncio.gather(*(_analyze_single_media(item) for item in request.media))
+    results = await asyncio.gather(*(
+        _analyze_single_media(item, request.detector_model) for item in request.media
+    ))
     statuses = {result.status for result in results}
     if PipelineStatus.COMPLETED in statuses:
         status = PipelineStatus.COMPLETED if statuses == {PipelineStatus.COMPLETED} else PipelineStatus.PARTIAL
@@ -197,7 +199,7 @@ async def analyze_video_frames(request: VideoAnalysisRequest) -> DeepfakeRespons
         raise ValueError("A frame timestamp is outside the selected segment.")
     if timestamps != sorted(timestamps) or len(set(timestamps)) != len(timestamps):
         raise ValueError("Frame timestamps must be unique and increasing.")
-    frame_request = DeepfakeRequest(url=request.url, media=[
+    frame_request = DeepfakeRequest(url=request.url, detector_model=request.detector_model, media=[
         MediaItem(id=f"{request.id}_frame_{i + 1}", src=frame.data_url, type="image")
         for i, frame in enumerate(request.frames)
     ])

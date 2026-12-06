@@ -34,6 +34,7 @@ class MediaItem(BaseModel):
 class DeepfakeRequest(BaseModel):
     url: str          # URL trang web đang xét
     media: list[MediaItem] = Field(default_factory=list, max_length=10)
+    detector_model: Optional[str] = Field(default=None, min_length=1, max_length=120)
 
 
 class VideoFrameRequest(BaseModel):
@@ -51,6 +52,7 @@ class VideoAnalysisRequest(BaseModel):
     segment_end_seconds: float = Field(gt=0)
     frames: list[VideoFrameRequest] = Field(min_length=3, max_length=10)
     client_filter_stats: dict = Field(default_factory=dict)
+    detector_model: Optional[str] = Field(default=None, min_length=1, max_length=120)
 
 
 class ScanSessionRequest(BaseModel):
