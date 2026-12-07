@@ -173,9 +173,9 @@ class Dinov2Adapter(DeepfakeAdapter):
                 f"có điểm cao nhất ({score:.1f}/100) và quyết định nhãn của ảnh."
             )
             verdict = (
-                f"Điểm DINOv2 vượt ngưỡng ứng dụng hiện tại ({threshold_pct:.0f}/100)."
+                f"Điểm DINOv2 vượt ngưỡng ứng dụng hiện tại ({threshold_pct:.1f}/100)."
                 if is_flagged else
-                f"Điểm DINOv2 nằm dưới ngưỡng ứng dụng hiện tại ({threshold_pct:.0f}/100)."
+                f"Điểm DINOv2 nằm dưới ngưỡng ứng dụng hiện tại ({threshold_pct:.1f}/100)."
             )
             overlay = representative["artifacts"][0] if representative["artifacts"] else None
             evidence = [face_summary, verdict]

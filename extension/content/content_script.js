@@ -43,6 +43,9 @@ function collectMediaItems() {
       const caption = figure?.querySelector('figcaption')?.textContent || '';
       const nearby = container?.querySelector('h1, h2, h3, p')?.textContent || '';
       const action = img.closest('a, button') || container?.querySelector('a[href], button, form button');
+      const contextText = [caption, img.alt, img.title, nearby]
+        .map(value => (value || '').trim())
+        .find(Boolean) || '';
       media.push({
         id: `img_${i}`,
         src: imageUrl,
@@ -51,7 +54,7 @@ function collectMediaItems() {
         width: img.naturalWidth || width,
         height: img.naturalHeight || height,
         alt: extractMediaLabel(img),
-        context_text: (caption || img.alt || img.title || nearby).trim().slice(0, 240),
+        context_text: contextText.slice(0, 240),
         action_text: (action?.textContent || '').trim().slice(0, 120),
         same_action_container: Boolean(action && (
           img.closest('a, button') || (container && container !== document.body && container.contains(action))
