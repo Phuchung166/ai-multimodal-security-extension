@@ -38,7 +38,9 @@ async def lifespan(app: FastAPI):
         logger.info(f"  Active model: {settings.active_model}")
     logger.info(f"  Weights dir : {settings.model_weights_dir}")
 
-    from services.model_adapters.registry import get_deepfake_adapter, get_phishing_adapter
+    from services.model_adapters.registry import (
+        get_configured_deepfake_detector_names, get_deepfake_adapter, get_phishing_adapter,
+    )
     for name, adapter in (("deepfake", get_deepfake_adapter()), ("phishing", get_phishing_adapter())):
         info = adapter.validate_model()
         logger.info("  %s adapter: configured=%s loaded=%s version=%s", name, info.configured, info.loaded, info.version)
@@ -101,11 +103,25 @@ async def health():
     Kiểm tra trạng thái backend.
     Extension gọi endpoint này để hiển thị trạng thái kết nối.
     """
-    from services.model_adapters.registry import get_deepfake_adapter, get_phishing_adapter
-    model_path = settings.onnx_model_path
+    from services.model_adapters.registry import (
+        get_configured_deepfake_detector_names, get_deepfake_adapter, get_phishing_adapter,
+    )
+    model_path = (
+        settings.dinov2_checkpoint_path
+        if settings.active_model == "dinov2_frequency"
+        else settings.onnx_model_path
+    )
     deepfake_info = get_deepfake_adapter().get_model_info()
     phishing_info = get_phishing_adapter().get_model_info()
     model_loaded = deepfake_info.loaded
+    weights_found = (
+        model_loaded if settings.deepfake_models
+        else bool(model_path and model_path.is_file())
+    )
+    detector_names = get_configured_deepfake_detector_names()
+    default_detector = settings.deepfake_default_detector
+    if default_detector not in detector_names:
+        default_detector = settings.active_model if settings.active_model in detector_names else detector_names[0]
 
     return {
         "status": "ok",
@@ -115,11 +131,11 @@ async def health():
         "mock_adapters": settings.mock_adapters,
         "model": {
             "active": "ensemble" if settings.deepfake_models else settings.active_model,
-            "configured_models": [item.get("name", "unnamed") for item in settings.deepfake_models]
-                                 if settings.deepfake_models else [settings.active_model],
+            "configured_models": detector_names,
+            "default_detector": default_detector,
             "loaded": model_loaded,
             "version": deepfake_info.version,
-            "weights_found": model_loaded if settings.deepfake_models else model_path is not None,
+            "weights_found": weights_found,
             "artifact_path": str(model_path) if model_path and not settings.deepfake_models else None,
         },
         "modules": {

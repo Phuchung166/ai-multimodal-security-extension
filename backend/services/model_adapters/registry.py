@@ -41,10 +41,40 @@ def _branch_adapter(branch: str, specifications: list[dict], fallback: str):
 
 
 @lru_cache(maxsize=1)
-def get_deepfake_adapter():
+def _get_deepfake_branch_adapter():
     from config import get_settings
     settings = get_settings()
     return _branch_adapter("deepfake", settings.deepfake_models, settings.deepfake_adapter)
+
+
+@lru_cache(maxsize=16)
+def get_deepfake_adapter(detector_name: str | None = None):
+    """Resolve the configured Deepfake branch or one named detector."""
+    from config import get_settings
+    settings = get_settings()
+    branch = _get_deepfake_branch_adapter()
+    if detector_name is None:
+        return branch
+
+    if not settings.deepfake_models:
+        if detector_name == settings.active_model:
+            return branch
+        raise ValueError(f"Unknown Deepfake detector: {detector_name}")
+
+    for name, adapter in getattr(branch, "members", []):
+        if name == detector_name:
+            return adapter
+    raise ValueError(f"Unknown Deepfake detector: {detector_name}")
+
+
+def get_configured_deepfake_detector_names() -> list[str]:
+    from config import get_settings
+    settings = get_settings()
+    if not settings.deepfake_models:
+        return [settings.active_model]
+    return [str(item.get("name") or f"deepfake_model_{index}").strip()
+            for index, item in enumerate(settings.deepfake_models, start=1)
+            if isinstance(item, dict)]
 
 
 @lru_cache(maxsize=1)
@@ -56,4 +86,5 @@ def get_phishing_adapter():
 
 def reset_adapters() -> None:
     get_deepfake_adapter.cache_clear()
+    _get_deepfake_branch_adapter.cache_clear()
     get_phishing_adapter.cache_clear()
