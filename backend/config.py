@@ -26,7 +26,8 @@ class Settings(BaseSettings):
     model_weights_dir: Path = Path("./models/weights")
     active_model: str = "dinov2_frequency"
     deepfake_default_detector: str | None = None
-    deepfake_threshold: float = 0.5
+    # Selected by Youden J on the validation split for the bundled DINOv2 checkpoint.
+    deepfake_threshold: float = 0.9680013656616211
     deepfake_model_dir: Path = Path(__file__).resolve().parent.parent / "moduleDeepfake"
     phishing_model_dir: Path = Path(__file__).resolve().parent.parent / "modulePhishing"
     deepfake_model_version: str = "dinov2-vit-b14-frequency-hidf-gravex-segdeep-seed42"

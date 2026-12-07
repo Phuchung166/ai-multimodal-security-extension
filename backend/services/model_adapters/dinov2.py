@@ -24,6 +24,17 @@ class Dinov2Adapter(DeepfakeAdapter):
     def _checkpoint_path(self) -> Path:
         return Path(self.settings.dinov2_checkpoint_path).expanduser().resolve()
 
+    def _threshold_details(self) -> dict[str, Any]:
+        threshold = float(self.settings.deepfake_threshold)
+        selected = self._dinov2_provenance.get("binary_threshold_youden_validation_rows")
+        if selected is not None and np.isclose(threshold, float(selected), rtol=0.0, atol=1e-9):
+            source = "Youden J on validation rows (checkpoint metadata)"
+            status = "SELECTED_ON_VALIDATION"
+        else:
+            source = "DEEPFAKE_THRESHOLD runtime configuration"
+            status = "CONFIGURATION_OVERRIDE"
+        return {"threshold": threshold, "threshold_source": source, "threshold_status": status}
+
     def load_model(self) -> ModelInfo:
         if self.settings.mock_adapters:
             return ModelInfo(configured=True, loaded=True, version=f"{self._version} [MOCK]")
@@ -51,6 +62,7 @@ class Dinov2Adapter(DeepfakeAdapter):
                 "checkpoint_sha256": provenance.get("verified_sha256") or provenance.get("checkpoint_sha256"),
                 "selected_run": provenance.get("selected_run"),
                 "validation_roc_auc": provenance.get("validation_roc_auc"),
+                **self._threshold_details(),
                 "gradcam": "DCT-8 feature map 12x12" if gradcam_model is not None else "unavailable",
                 "gradcam_error": gradcam_error,
             }
@@ -76,6 +88,7 @@ class Dinov2Adapter(DeepfakeAdapter):
                                     or self._dinov2_provenance.get("checkpoint_sha256"),
                 "selected_run": self._dinov2_provenance.get("selected_run"),
                 "validation_roc_auc": self._dinov2_provenance.get("validation_roc_auc"),
+                **self._threshold_details(),
                 "gradcam": "DCT-8 feature map 12x12" if self._dinov2_gradcam_model is not None else "unavailable",
             }
             return ModelInfo(configured=True, loaded=True, version=self._version, model_details=[detail])
@@ -123,7 +136,8 @@ class Dinov2Adapter(DeepfakeAdapter):
                     processing_time_ms=round((time.perf_counter() - started) * 1000, 1),
                 )
 
-            threshold_pct = float(self.settings.deepfake_threshold) * 100.0
+            threshold_info = self._threshold_details()
+            threshold_pct = threshold_info["threshold"] * 100.0
             face_rows: list[dict[str, Any]] = []
             scores: list[float] = []
             inference_ms = 0.0
@@ -185,8 +199,7 @@ class Dinov2Adapter(DeepfakeAdapter):
                     "face_findings": face_rows,
                     "artifacts": [overlay] if overlay else [],
                     "grad_cam_available": bool(overlay),
-                    "threshold": self.settings.deepfake_threshold,
-                    "threshold_status": "PROVISIONAL_UNCALIBRATED",
+                    **threshold_info,
                     "checkpoint_sha256": self._dinov2_provenance.get("verified_sha256")
                                          or self._dinov2_provenance.get("checkpoint_sha256"),
                 },

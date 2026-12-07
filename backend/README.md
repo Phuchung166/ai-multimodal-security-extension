@@ -2,7 +2,7 @@
 
 FastAPI cung cấp API cho hai adapter đã cấu hình trong repository:
 
-- Deepfake: mặc định dùng adapter DINOv2 ViT-B/14 + block-DCT với checkpoint Keras tại ../moduleDeepfake/weights/dinov2_frequency_selected.keras. Đặt checkpoint và sidecar .json theo đường dẫn DINOV2_CHECKPOINT_PATH; mã SHA-256 trong sidecar được kiểm tra khi nạp. Trọng số không nằm trong Git. Có thể chọn model đã khai báo trong /health từ phần Cài đặt của extension.
+- Deepfake: mặc định dùng adapter DINOv2 ViT-B/14 + block-DCT với checkpoint Keras tại ../moduleDeepfake/weights/dinov2_frequency_selected.keras. Đặt checkpoint và sidecar .json theo đường dẫn DINOV2_CHECKPOINT_PATH; mã SHA-256 trong sidecar được kiểm tra khi nạp. Ngưỡng mặc định 0.9680013656616211 được chọn bằng Youden J trên validation của checkpoint; DEEPFAKE_THRESHOLD có thể ghi đè và giá trị hiệu lực được trả trong metadata. Điểm sigmoid vẫn là MODEL_SCORE_UNCALIBRATED. Trọng số không nằm trong Git. Có thể chọn model đã khai báo trong /health từ phần Cài đặt của extension.
   Để khôi phục checkpoint từ output Kaggle, chạy `python ../moduleDeepfake/extract_dinov2_checkpoint.py --archive <output.zip>` từ thư mục backend; script xác minh SHA-256 và sinh sidecar provenance.
 - Ảnh có nhiều mặt: RetinaFace chấm riêng tối đa 10 khuôn mặt có hộp phát hiện lớn nhất; điểm ảnh là điểm cao nhất trong số mặt đã chấm. API trả bbox, điểm, nhãn và heatmap theo từng mặt nếu Grad-CAM khả dụng. Nếu có hơn 10 mặt, các mặt nhỏ hơn có thể bị bỏ qua; ảnh đám đông chưa được đánh giá.
 - Phishing: model chính `tfidf_full_vn_6x.joblib` cùng URL fallback `tfidf_url.joblib`, được chọn/calibrate trong `../modulePhishing/bundle/runtime.json`.

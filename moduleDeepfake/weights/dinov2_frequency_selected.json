@@ -7,6 +7,8 @@
   "selected_run": "hidf_200k_segdeep_dinov2_frequency_fine_lr_5e-6",
   "best_epoch": 3,
   "validation_roc_auc": 0.9815964444444444,
+  "binary_threshold_youden_validation_rows": 0.9680013656616211,
+  "threshold_selection": "Youden J on validation rows",
   "training_seed": 42,
   "input_shape": [
     null,
