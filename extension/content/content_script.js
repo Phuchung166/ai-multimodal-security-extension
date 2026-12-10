@@ -4,6 +4,19 @@
  * Chạy trong context của trang web (isolated world)
  */
 
+const GENERIC_ALT_LABELS = new Set([
+  'img', 'image', 'photo', 'picture', 'pic', 'avatar', 'icon',
+  'logo', 'banner', 'thumb', 'thumbnail', 'untitled', 'none',
+  'ảnh', 'hình', 'hình ảnh', 'biểu tượng',
+]);
+
+function isMeaningfulAltText(text) {
+  const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
+  const compact = cleaned.replace(/[\W_]+/g, '');
+  if (compact.length < 3) return false;
+  return !GENERIC_ALT_LABELS.has(cleaned.toLowerCase());
+}
+
 function extractMediaLabel(el) {
   if (!el) return '';
   const candidates = [
@@ -39,13 +52,34 @@ function collectMediaItems() {
       if (seenImages.has(imageUrl)) return;
       seenImages.add(imageUrl);
       const figure = img.closest('figure');
-      const container = img.closest('figure, article, li, [role="listitem"]') || img.parentElement;
-      const caption = figure?.querySelector('figcaption')?.textContent || '';
-      const nearby = container?.querySelector('h1, h2, h3, p')?.textContent || '';
-      const action = img.closest('a, button') || container?.querySelector('a[href], button, form button');
-      const contextText = [caption, img.alt, img.title, nearby]
-        .map(value => (value || '').trim())
-        .find(Boolean) || '';
+      const rawSemantic = img.closest('figure, li, [role="listitem"], form, [role="dialog"]');
+      const semanticContainer = rawSemantic && !rawSemantic.closest('nav') ? rawSemantic : null;
+      const container = semanticContainer || img.parentElement;
+      const caption = figure?.querySelector('figcaption')?.textContent?.trim() || '';
+      const rawAlt = (img.alt || '').trim();
+      const altText = isMeaningfulAltText(rawAlt) ? rawAlt : '';
+      const nearby = container?.querySelector('h1, h2, h3, p')?.textContent?.trim() || '';
+      const contextSource = caption ? 'FIGCAPTION' : altText ? 'ALT' : nearby ? 'NEARBY_TEXT' : 'NONE';
+      const directAction = img.closest('a, button, input[type="submit"], [role="button"]');
+      const actionSelector = 'a[href], button, input[type="submit"], [role="button"]';
+      const actionCandidates = [
+        ...(directAction ? [directAction] : []),
+        ...(container ? Array.from(container.querySelectorAll(actionSelector)).slice(0, 6) : []),
+      ];
+      const actionText = [...new Set(actionCandidates.map(action =>
+        (action.textContent || action.getAttribute('aria-label') || action.value || action.title || '').trim()
+      ).filter(Boolean))].join(' | ').slice(0, 400);
+      const action = directAction || actionCandidates[0] || null;
+      const domRelation = directAction
+        ? 'DIRECT_IMAGE_ACTION'
+        : semanticContainer && action && semanticContainer.contains(action)
+          ? 'SAME_SEMANTIC_CONTAINER'
+          : container && action && container !== document.body && container.contains(action)
+            ? 'SAME_PARENT'
+            : 'NONE';
+      const containerTag = semanticContainer
+        ? (semanticContainer.getAttribute('role') || semanticContainer.tagName.toLowerCase())
+        : (img.parentElement?.tagName.toLowerCase() || 'none');
       media.push({
         id: `img_${i}`,
         src: imageUrl,
@@ -54,11 +88,13 @@ function collectMediaItems() {
         width: img.naturalWidth || width,
         height: img.naturalHeight || height,
         alt: extractMediaLabel(img),
-        context_text: contextText.slice(0, 240),
-        action_text: (action?.textContent || '').trim().slice(0, 120),
-        same_action_container: Boolean(action && (
-          img.closest('a, button') || (container && container !== document.body && container.contains(action))
-        )),
+        context_text: (caption || altText || nearby).slice(0, 240),
+        context_source: contextSource,
+        action_text: actionText,
+        dom_relation: domRelation,
+        dom_container_type: containerTag,
+        direct_action_link: Boolean(directAction),
+        same_action_container: domRelation !== 'NONE',
         loaded: img.complete && img.naturalWidth > 0,
       });
     }
@@ -66,9 +102,11 @@ function collectMediaItems() {
 
   // Thu thập Videos
   document.querySelectorAll('video').forEach((vid, i) => {
+    const vidId = `vid_${i}`;
+    vid.dataset.aiwebVidId = vidId;
     const sources = Array.from(vid.querySelectorAll('source')).map(source => source.src).filter(Boolean);
     media.push({
-      id: `vid_${i}`,
+      id: vidId,
       src: vid.currentSrc || vid.src || sources[0] || '',
       thumbnail: vid.poster || '',
       title: extractMediaLabel(vid),
@@ -99,8 +137,12 @@ function collectMediaItems() {
 const videoScanSessions = new Map();
 
 function getVideoById(id) {
+  if (!id) return null;
+  const videos = Array.from(document.querySelectorAll('video'));
+  const tagged = videos.find(video => video.dataset?.aiwebVidId === id);
+  if (tagged) return tagged;
   const match = /^vid_(\d+)$/.exec(id || '');
-  return match ? document.querySelectorAll('video')[Number(match[1])] : null;
+  return match ? videos[Number(match[1])] || null : null;
 }
 
 function waitForSeek(video) {
@@ -446,6 +488,33 @@ function renderFloatingWarningBanner(payload = {}) {
   const rootTarget = document.documentElement || document.body;
   if (!rootTarget) return;
 
+  const isDanger = payload.level !== 'warning';
+  const palette = isDanger
+    ? {
+        bg: '#fff5f5',
+        fg: '#2f1417',
+        border: '#efb8be',
+        accent: '#c33d4b',
+        accentHover: '#a8323e',
+        titleFg: '#8c232f',
+        metaFg: '#6e353b',
+        summaryFg: '#3f1d21',
+        closeBorder: '#e6c0c5',
+        closeHover: '#fdebed',
+      }
+    : {
+        bg: '#fffbeb',
+        fg: '#451a03',
+        border: '#fde68a',
+        accent: '#d97706',
+        accentHover: '#b45309',
+        titleFg: '#92400e',
+        metaFg: '#78350f',
+        summaryFg: '#451a03',
+        closeBorder: '#fcd34d',
+        closeHover: '#fef3c7',
+      };
+
   const host = document.createElement('div');
   host.id = WARNING_BANNER_HOST_ID;
   host.style.cssText = 'all:initial;position:fixed;top:16px;right:16px;z-index:2147483647;max-width:360px;width:calc(100vw - 32px);';
@@ -455,10 +524,10 @@ function renderFloatingWarningBanner(payload = {}) {
   style.textContent = `
     .card {
       font-family: Inter, "Segoe UI", system-ui, sans-serif;
-      background: #fff5f5;
-      color: #2f1417;
-      border: 1px solid #efb8be;
-      border-left: 4px solid #c33d4b;
+      background: ${palette.bg};
+      color: ${palette.fg};
+      border: 1px solid ${palette.border};
+      border-left: 4px solid ${palette.accent};
       border-radius: 12px;
       padding: 12px 14px;
       box-shadow: 0 14px 32px rgba(28, 12, 16, 0.22);
@@ -472,24 +541,24 @@ function renderFloatingWarningBanner(payload = {}) {
     .badge {
       display: inline-flex; align-items: center; justify-content: center;
       width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
-      background: #c33d4b; color: #fff; font-size: 12px; font-weight: 800;
+      background: ${palette.accent}; color: #fff; font-size: 12px; font-weight: 800;
     }
-    .title { font-size: 13px; font-weight: 700; color: #8c232f; }
+    .title { font-size: 13px; font-weight: 700; color: ${palette.titleFg}; }
     .close-btn {
-      border: 1px solid #e6c0c5; background: #fff; color: #7a3a41;
+      border: 1px solid ${palette.closeBorder}; background: #fff; color: ${palette.metaFg};
       border-radius: 7px; width: 24px; height: 24px; cursor: pointer;
       font-size: 12px; line-height: 1; flex-shrink: 0;
     }
-    .close-btn:hover { background: #fdebed; }
-    .meta { font-size: 11px; color: #6e353b; font-weight: 600; word-break: break-word; }
-    .summary { font-size: 12px; color: #3f1d21; margin: 0; }
+    .close-btn:hover { background: ${palette.closeHover}; }
+    .meta { font-size: 11px; color: ${palette.metaFg}; font-weight: 600; word-break: break-word; }
+    .summary { font-size: 12px; color: ${palette.summaryFg}; margin: 0; }
     .actions { display: flex; justify-content: flex-end; gap: 8px; }
     .ack-btn {
-      border: none; background: #c33d4b; color: #fff;
+      border: none; background: ${palette.accent}; color: #fff;
       border-radius: 8px; padding: 6px 12px; font-size: 11px; font-weight: 600;
       cursor: pointer;
     }
-    .ack-btn:hover { background: #a8323e; }
+    .ack-btn:hover { background: ${palette.accentHover}; }
   `;
 
   const card = document.createElement('div');

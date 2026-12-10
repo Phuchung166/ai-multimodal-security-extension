@@ -1,8 +1,7 @@
-"""XAI normalization and validation-gated multimodal fusion tests."""
+"""XAI normalization and branch-status orchestration tests."""
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from schemas.explanations import FusionStrategyResult
 from schemas.model import FusionBranch, NormalizedPrediction, PipelineStatus, ScoreType
 from services.explanation_aggregation import normalize_model_explanation, rule_indicators_to_explanation
 from services.fusion_engine import FusionEngine
@@ -21,35 +20,6 @@ def branch(status, score=None, score_type=None, response=None):
             metadata={"response": response or {}},
         )
     return FusionBranch(status=status, result=result)
-
-
-class ValidatedStrategy:
-    name = "validated_test"
-
-    def combine(self, deepfake, phishing):
-        return FusionStrategyResult(
-            score=63.5,
-            score_type=ScoreType.CALIBRATED_RISK_SCORE,
-            risk_level="warning",
-            strategy=self.name,
-            validation_status="VALIDATED",
-            validation_dataset="held-out-test-v1",
-            calibration_method="isotonic calibration",
-        )
-
-
-class UnvalidatedStrategy:
-    name = "unvalidated_test"
-
-    def combine(self, deepfake, phishing):
-        return FusionStrategyResult(
-            score=12,
-            score_type=ScoreType.CALIBRATED_RISK_SCORE,
-            strategy=self.name,
-            validation_status="PENDING",
-            validation_dataset=None,
-            calibration_method=None,
-        )
 
 
 class ExplanationNormalizationTests(unittest.TestCase):
@@ -129,62 +99,32 @@ class DeepfakeXaiPipelineTests(unittest.IsolatedAsyncioTestCase):
 
 class FusionEngineTests(unittest.TestCase):
     def setUp(self):
-        self.deepfake = branch(PipelineStatus.COMPLETED, 84, ScoreType.MODEL_SCORE_UNCALIBRATED, {
-            "status": "COMPLETED", "score_type": "MODEL_SCORE_UNCALIBRATED",
-            "explanation": {"status": "NOT_AVAILABLE", "items": []},
-        })
-        self.phishing = branch(PipelineStatus.COMPLETED, 15, ScoreType.MODEL_SCORE_UNCALIBRATED, {
-            "status": "COMPLETED", "score_type": "MODEL_SCORE_UNCALIBRATED",
-            "overall_score": 15,
-            "model_explanation": {"status": "NOT_AVAILABLE", "items": []},
-            "rule_explanation": {"status": "AVAILABLE", "items": [{
-                "id": "heuristic", "name": "External form", "source": "PHISHING_RULE:dom",
-                "explanation_type": "heuristic_rule", "evidence": ["Form action points to another host"],
-                "rule_points": 20,
-            }]},
-            "heuristic_analysis": {"score": 99, "recommendations": []},
-        })
+        self.deepfake = branch(PipelineStatus.COMPLETED, 84, ScoreType.MODEL_SCORE_UNCALIBRATED)
+        self.phishing = branch(PipelineStatus.COMPLETED, 15, ScoreType.MODEL_SCORE_UNCALIBRATED)
 
-    def test_two_model_scores_are_not_averaged_by_default(self):
+    def test_completed_branches_remain_separate(self):
         result = FusionEngine().combine(self.deepfake, self.phishing)
         self.assertEqual(result.status, PipelineStatus.COMPLETED)
-        self.assertEqual(result.assessment_status, "UNVALIDATED")
-        self.assertFalse(result.fusion_score_available)
-        self.assertIsNone(result.combined_score)
-        self.assertIsNone(result.risk_level)
-        self.assertEqual(result.deepfake_score, 84)
-        self.assertEqual(result.phishing_score, 15)
-        self.assertEqual(result.combined_indicators[0].rule_points, 20)
-        self.assertIsNone(result.overall_assessment.score)
+        self.assertEqual(result.branches, {"deepfake": "COMPLETED", "phishing": "COMPLETED"})
+        self.assertEqual(result.deepfake["result"]["score"], 84)
+        self.assertEqual(result.phishing["result"]["score"], 15)
+        self.assertNotIn("combined_score", result.model_dump())
+        self.assertNotIn("risk_level", result.model_dump())
 
-    def test_validated_strategy_is_required_and_can_produce_score(self):
-        result = FusionEngine(ValidatedStrategy(), "validated_test").combine(self.deepfake, self.phishing)
-        self.assertTrue(result.fusion_score_available)
-        self.assertEqual(result.fusion_validation_status, "VALIDATED")
-        self.assertEqual(result.score_type, ScoreType.CALIBRATED_RISK_SCORE)
-        self.assertEqual(result.combined_score, 63.5)
-        self.assertEqual(result.fusion_validation_dataset, "held-out-test-v1")
-        self.assertEqual(result.fusion_calibration_method, "isotonic calibration")
-
-    def test_incomplete_strategy_validation_is_rejected(self):
-        result = FusionEngine(UnvalidatedStrategy(), "unvalidated_test").combine(self.deepfake, self.phishing)
-        self.assertFalse(result.fusion_score_available)
-        self.assertEqual(result.fusion_validation_status, "UNVALIDATED")
-        self.assertIsNone(result.combined_score)
-
-    def test_missing_branch_is_partial_and_does_not_become_zero(self):
+    def test_missing_branch_is_partial_and_stays_missing(self):
         missing = branch(PipelineStatus.MODEL_NOT_CONFIGURED)
         result = FusionEngine().combine(self.deepfake, missing)
         self.assertEqual(result.status, PipelineStatus.PARTIAL)
-        self.assertEqual(result.missing_branches, ["phishing"])
-        self.assertIsNone(result.phishing_score)
-        self.assertIsNone(result.combined_score)
-        self.assertEqual(result.deepfake_score, 84)
+        self.assertEqual(result.deepfake["status"], "COMPLETED")
+        self.assertEqual(result.phishing["status"], "MODEL_NOT_CONFIGURED")
+        self.assertIsNone(result.phishing["result"])
+        self.assertNotIn("combined_score", result.model_dump())
 
-    def test_branch_statuses_are_preserved_without_synthetic_scores(self):
+    def test_operational_statuses_are_preserved(self):
         cases = [
             ((PipelineStatus.NO_DATA, PipelineStatus.NO_DATA), PipelineStatus.NO_DATA),
-            ((PipelineStatus.MODEL_NOT_CONFIGURED, PipelineStatus.MODEL_NOT_CONFIGURED), PipelineStatus.MODEL_NOT_CONFIGURED),
+            ((PipelineStatus.MODEL_NOT_CONFIGURED, PipelineStatus.MODEL_NOT_CONFIGURED),
+             PipelineStatus.MODEL_NOT_CONFIGURED),
             ((PipelineStatus.MODEL_ERROR, PipelineStatus.NO_DATA), PipelineStatus.MODEL_ERROR),
             ((PipelineStatus.PROCESSING, PipelineStatus.MODEL_NOT_CONFIGURED), PipelineStatus.PROCESSING),
             ((PipelineStatus.CANCELLED, PipelineStatus.MODEL_NOT_CONFIGURED), PipelineStatus.CANCELLED),
@@ -194,40 +134,31 @@ class FusionEngineTests(unittest.TestCase):
             with self.subTest(statuses=statuses):
                 result = FusionEngine().combine(branch(statuses[0]), branch(statuses[1]))
                 self.assertEqual(result.status, expected)
-                self.assertIsNone(result.combined_score)
-                self.assertFalse(result.fusion_score_available)
-
-    def test_mock_score_type_is_not_a_fusable_model_score(self):
-        mock = branch(PipelineStatus.MOCK, 99, ScoreType.MOCK, {"status": "MOCK"})
-        result = FusionEngine(ValidatedStrategy(), "validated_test").combine(mock, self.phishing)
-        self.assertEqual(result.status, PipelineStatus.PARTIAL)
-        self.assertIsNone(result.deepfake_score)
-        self.assertIsNone(result.combined_score)
+                self.assertNotIn("combined_score", result.model_dump())
 
 
-class FusionApiIntegrationTests(unittest.TestCase):
-    def test_api_returns_branch_and_validation_contract_without_a_score(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-        from unittest.mock import patch
-        from routers.fusion import router
+class MediaRelationGuardTests(unittest.TestCase):
+    def test_generic_placeholder_alt_does_not_escalate_to_strong_structural_convergence(self):
+        import asyncio
+        from services.media_relation import fuse_multimodal_evidence, inspect_media_relations
 
-        app = FastAPI()
-        app.include_router(router)
-        missing_adapter = type("MissingAdapter", (), {
-            "predict": lambda self, features: NormalizedPrediction(status=PipelineStatus.MODEL_NOT_CONFIGURED)
-        })()
-        with patch("services.pipelines.phishing.get_phishing_adapter", return_value=missing_adapter):
-            response = TestClient(app).post(
-                "/api/v1/fusion/analyze", json={"url": "https://example.test/", "media": []}
-            )
-        self.assertEqual(response.status_code, 200)
-        payload = response.json()
-        self.assertFalse(payload["fusion_score_available"])
-        self.assertIsNone(payload["combined_score"])
-        self.assertEqual(payload["fusion_strategy"], "disabled")
-        self.assertIn("assessment_status", payload)
-        self.assertIn("missing_branches", payload)
+        phishing = {"classification": "PHISHING", "status": "COMPLETED", "heuristic_analysis": {}}
+        deepfake = {"items": [{"id": "img_0", "status": "COMPLETED", "classification": "DEEPFAKE", "deepfake_score": 92.0}]}
+        generic_media = [{
+            "id": "img_0", "dom_relation": "SAME_SEMANTIC_CONTAINER",
+            "context_source": "ALT", "context_text": "image",
+            "action_text": "Đăng nhập ngay", "dom_container_type": "figure",
+        }]
+        rel_generic = asyncio.run(inspect_media_relations(generic_media, deepfake))
+        fused_generic = fuse_multimodal_evidence(phishing, deepfake, rel_generic)
+        self.assertEqual(fused_generic["media_evidence"][0]["relation_strength"], "MODERATE")
+        self.assertEqual(fused_generic["decision"], "REVIEW_RELATIONAL_SUPPORT")
+
+        meaningful_media = [{**generic_media[0], "context_text": "Ảnh đại diện xác thực tài khoản"}]
+        rel_meaningful = asyncio.run(inspect_media_relations(meaningful_media, deepfake))
+        fused_meaningful = fuse_multimodal_evidence(phishing, deepfake, rel_meaningful)
+        self.assertEqual(fused_meaningful["media_evidence"][0]["relation_strength"], "STRONG")
+        self.assertEqual(fused_meaningful["decision"], "STRUCTURAL_CONVERGENCE")
 
 
 if __name__ == "__main__":

@@ -69,14 +69,14 @@ async def _analyze_single_media(item: MediaItem, detector_model: str | None = No
     if item.type != "image":
         return MediaResult(id=item.id, src=item.src, type=item.type, deepfake_score=None,
                            classification=None, status=PipelineStatus.NO_DATA,
-                           model_version="", error="Luồng này chỉ hỗ trợ phân tích ảnh tĩnh.", face_detected=False,
-                           explanation=ExplanationBundle(message="Không thể giải thích vì định dạng đầu vào không phải ảnh tĩnh."))
+                           model_version="", error="This pipeline accepts image inputs only.", face_detected=False,
+                           explanation=ExplanationBundle(message="No model explanation is available for this input."))
     image = await download_image(item.analysis_data_url or item.src)
     if image is None:
         return MediaResult(id=item.id, src=item.src, type=item.type, deepfake_score=None,
                            classification=None, status=PipelineStatus.NO_DATA, model_version="",
-                           error="Không thể tải hoặc giải mã ảnh này (có thể trang nguồn chặn tải hoặc ảnh không hợp lệ).", face_detected=False,
-                           explanation=ExplanationBundle(message="Chưa có giải thích vì không đọc được dữ liệu ảnh."))
+                           error="Image could not be validated or decoded.", face_detected=False,
+                           explanation=ExplanationBundle(message="No model explanation is available because the image was not decoded."))
     try:
         adapter = get_deepfake_adapter(detector_model)
         prediction = await asyncio.to_thread(adapter.predict, image)
@@ -93,12 +93,10 @@ async def _analyze_single_media(item: MediaItem, detector_model: str | None = No
     if prediction.status == PipelineStatus.MODEL_NOT_CONFIGURED:
         error = prediction.metadata.get("model", {}).get("error", "Deepfake model is not configured.")
     elif prediction.status == PipelineStatus.MODEL_ERROR:
-        model_meta = prediction.metadata.get("model")
-        model_error = model_meta.get("error") if isinstance(model_meta, dict) else None
         error = next((str(item.get("message")) for item in prediction.explanation if item.get("message")),
-                     model_error or "Deepfake inference failed.")
+                     "Deepfake inference failed.")
     elif prediction.status == PipelineStatus.NO_DATA:
-        error = str(prediction.metadata.get("no_data_reason") or "Không phát hiện khuôn mặt rõ nét để phân tích.")
+        error = str(prediction.metadata.get("no_data_reason") or "No usable face was detected; this input was not classified.")
     elif prediction.status == PipelineStatus.PARTIAL:
         model_rows = prediction.metadata.get("model_predictions", [])
         if isinstance(model_rows, list):
@@ -208,43 +206,6 @@ async def analyze_video_frames(request: VideoAnalysisRequest) -> DeepfakeRespons
     score = round(sum(item.deepfake_score for item in completed) / len(completed), 1) if completed and frame_response.status == PipelineStatus.COMPLETED else None
     status = frame_response.status
     representative = next((item for item in completed if item.face_bbox), None)
-    video_explanation = frame_response.explanation
-    if completed:
-        flagged_frames = [
-            (frame.timestamp_seconds, item.deepfake_score)
-            for frame, item in zip(request.frames, frame_response.items)
-            if item.status == PipelineStatus.COMPLETED and item.deepfake_score is not None and item.deepfake_score >= _flagged_threshold()
-        ]
-        peak_pair = max(
-            ((frame.timestamp_seconds, item.deepfake_score)
-             for frame, item in zip(request.frames, frame_response.items)
-             if item.status == PipelineStatus.COMPLETED and item.deepfake_score is not None),
-            key=lambda pair: pair[1],
-        )
-        video_summary_evidence = [
-            f"Đã phân tích {len(completed)}/{len(request.frames)} khung hình có khuôn mặt trong đoạn {request.segment_start_seconds:.0f}s–{request.segment_end_seconds:.0f}s.",
-            f"Khung hình có điểm nghi ngờ cao nhất ở mốc {peak_pair[0]:.2f} giây ({peak_pair[1]:.1f}/100).",
-            (
-                f"Có {len(flagged_frames)}/{len(completed)} khung hình vượt ngưỡng cảnh báo ({_flagged_threshold():.0f}/100)."
-                if flagged_frames
-                else f"Chưa có khung hình nào vượt ngưỡng cảnh báo ({_flagged_threshold():.0f}/100)."
-            ),
-        ]
-        video_explanation = ExplanationBundle(
-            status=ExplanationStatus.AVAILABLE if status == PipelineStatus.COMPLETED else ExplanationStatus.PARTIAL,
-            method=frame_response.explanation.method or "Xception+DCT theo từng khung hình",
-            items=[
-                ExplanationItem(
-                    id="video_frame_summary",
-                    name="Tóm tắt phân tích khung hình video",
-                    severity="high" if flagged_frames else "low",
-                    evidence=video_summary_evidence,
-                    source="DEEPFAKE_MODEL",
-                ),
-                *frame_response.explanation.items[:6],
-            ],
-            limitations=frame_response.explanation.limitations,
-        )
     summary = MediaResult(
         id=request.id, src=request.src, type="video", deepfake_score=score,
         score_type=(ScoreType.MODEL_SCORE_UNCALIBRATED if status == PipelineStatus.COMPLETED else ScoreType.MOCK if status == PipelineStatus.MOCK else None),
@@ -261,7 +222,7 @@ async def analyze_video_frames(request: VideoAnalysisRequest) -> DeepfakeRespons
         error=frame_response.error, analyzed_segment_start_seconds=request.segment_start_seconds,
         analyzed_segment_end_seconds=request.segment_end_seconds, analyzed_frame_count=len(request.frames),
         processing_time_ms=frame_response.processing_time_ms,
-        explanation=video_explanation,
+        explanation=frame_response.explanation,
         frame_findings=[FrameFinding(
             timestamp_seconds=frame.timestamp_seconds,
             status=item.status,
@@ -280,7 +241,7 @@ async def analyze_video_frames(request: VideoAnalysisRequest) -> DeepfakeRespons
         success=status in (PipelineStatus.COMPLETED, PipelineStatus.MOCK), status=status,
         classification=summary.classification, confidence=None, overall_score=score,
         media_count=1, flagged_count=(sum(1 for item in completed if item.deepfake_score >= _flagged_threshold()) if status == PipelineStatus.COMPLETED else None),
-        items=[summary], xai=frame_response.xai, explanation=video_explanation, model_version=summary.model_version,
+        items=[summary], xai=frame_response.xai, explanation=frame_response.explanation, model_version=summary.model_version,
         processing_time_ms=round((time.perf_counter() - started) * 1000, 1), error=summary.error,
     )
 
