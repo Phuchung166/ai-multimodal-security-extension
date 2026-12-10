@@ -15,12 +15,12 @@ Bộ test dùng `unittest`, `FastAPI TestClient` và Node.js (`node --check`) n�
 
 ## Phạm vi hiện được kiểm tra
 
-| Nhóm | Nội dung |
+| Hạng mục | Nội dung |
 |---|---|
-| URL và dữ liệu Phishing | Chuẩn hóa URL, đặc trưng URL/DOM/text, giới hạn payload, loại query/user-info nhạy cảm, ngưỡng heuristic và tách riêng điểm heuristic với điểm model. Feed OpenPhish và giới hạn tuổi snapshot chưa được kiểm thử tự động. |
+| URL và dữ liệu Phishing | Chuẩn hóa URL, đặc trưng URL/DOM/text, giới hạn payload, loại query/user-info nhạy cảm, ngưỡng heuristic và tách riêng điểm heuristic với điểm model. Hỗ trợ dual TF-IDF (`tfidf_full` + `tfidf_full_vn_6x` khi có mặt và đạt SHA-256) cùng URL fallback (`tfidf_url`). Feed OpenPhish và giới hạn tuổi snapshot chưa được kiểm thử tự động. |
 | API và nhiều khuôn mặt | Health check; Phishing trả đúng loại điểm và không lộ query secret; Deepfake trả điểm không hiệu chuẩn; từ chối scheme sai, media video ở endpoint ảnh và yêu cầu quá 10 ảnh. Kiểm thử adapter mô phỏng hai mặt, chấm riêng và lấy điểm rủi ro cao nhất; chưa kiểm tra ảnh có hơn 10 mặt. |
 | Trạng thái và Fusion | Lỗi/thiếu model, `NO_DATA`, `MOCK`, XAI, nhánh bị thiếu và việc không tạo điểm Fusion khi chưa được kiểm định. |
-| Artifact thật | Nạp model ONNX Deepfake trên CPU, kiểm tra shape `[1, 380, 380, 3]` và đầu ra hữu hạn; xác minh SHA-256 và nạp bundle Phishing, kiểm tra route `tfidf_full_vn_6x` lẫn `url_fallback`. |
+| Artifact thật | Automated test nạp model ONNX Xception và bundle Phishing, kiểm tra input/output contract. DINOv2 được nạp thủ công từ checkpoint `.keras`, chạy tensor 380 × 380 và tạo Grad-CAM từ feature map DCT-8; tensor zero chỉ xác nhận đường chạy, không có ý nghĩa phân loại. |
 | Extension | Đường dẫn file trong manifest và popup, các runtime asset cục bộ, cú pháp JavaScript của popup/content script/service worker. Việc quét media chuyển sang tab riêng và lưu kết quả cần kiểm tra lại thủ công trên trình duyệt sau thay đổi giao diện. |
 
 Test ONNX đưa tensor toàn số 0 vào graph để kiểm tra khả năng nạp và hợp đồng đầu vào/đầu ra. Giá trị tạo ra từ tensor này không có ý nghĩa phân loại. Test bundle Phishing chỉ kiểm tra model nạp được, chọn đúng route, trả loại điểm và score trong miền hợp lệ; không chấm nhãn đúng/sai.
@@ -29,17 +29,15 @@ Test ONNX đưa tensor toàn số 0 vào graph để kiểm tra khả năng nạ
 
 ## Kết quả gần nhất
 
-Ngày 05/12/2026, **42/42 test tự động đạt** trong khoảng 4 giây với môi trường Python của dự án. Node.js có mặt nên các file JavaScript của extension cũng được parser kiểm tra. Test artifact nạp ONNX Deepfake và bundle Phishing hiện tại; route HTML đã xác nhận là `tfidf_full_vn_6x`, route thiếu HTML là `url_fallback`. Lần chạy này xác nhận hợp đồng và khả năng nạp model, không đánh giá chất lượng phân loại. Có cảnh báo deprecated từ thuộc tính `registered_domain`; cảnh báo không làm test thất bại.
+**45 test tự động** (`unittest discover -s tests -v`) chạy qua trong 4,12 giây trên Python 3.11; Node.js có mặt nên các file JavaScript của extension và hành vi chọn ảnh/cảnh báo/badge cũng được kiểm tra qua `node -e` VM sandbox. Ngoài bộ test, checkpoint DINOv2 thật đã được nạp trong môi trường cục bộ; đầu ra `fused` và `frequency` đều có shape `[1, 1]`, và Grad-CAM sinh ảnh từ feature map DCT-8 12 × 12. Smoke test tensor zero chỉ kiểm tra nạp model và luồng giải thích, không phải dự đoán có nhãn. Khi chạy vẫn có cảnh báo Pydantic về tên trường `model_*` và cảnh báo `registered_domain` đã deprecated; chúng không làm test thất bại.
 
-Test route ban đầu còn kỳ vọng tên model cũ `tfidf_full`; assertion đã được cập nhật để khớp cấu hình winner hiện tại trước lần chạy xanh. Đây là cập nhật kỳ vọng kiểm thử, không làm thay đổi logic inference.
-
-Một lần chạy artifact trước đây với cấu hình model cũ trả `PHISHING` 93,73/100 cho fixture HTML rút gọn của `Example Domain`. Kết quả này không đại diện cho model `tfidf_full_vn_6x` hiện tại và không nên dùng làm số liệu của phiên bản mới. Fixture vẫn là ca cần đưa vào tập trang lành tính có nhãn cùng snapshot đầy đủ; test artifact chỉ kiểm tra hợp đồng đầu ra, không xác nhận dự đoán đúng.
+Trong phép gọi trực tiếp bundle Phishing, HTML ngắn của trang minh họa `Example Domain` được trả `PHISHING` với score 93,73/100. Đây là fixture HTML tối giản, không phải bản chụp trang đầy đủ, nên chưa đủ để kết luận tỷ lệ false positive; tuy nhiên đây là ca cần kiểm tra tiếp bằng bộ trang lành tính có gán nhãn và snapshot đầy đủ. Test chỉ kiểm tra hợp đồng đầu ra, không đóng dấu dự đoán đó là đúng.
 
 ## Kiểm tra thủ công trên website
 
 Ngày 30/11/2026, extension được chạy trên Brave với backend local. Nhánh Phishing trả `LEGITIMATE` trên 7 trang công khai: Wikipedia 33,6; Mozilla 9,1; GOV.UK 6,5; W3C 0,8; NASA 0,2; Cloudflare 44,3; NPR 0,1 (điểm trên thang hiển thị 0–100). BBC không tải được và bị loại khỏi mẫu. Cloudflare có điểm cao nhất nhưng vẫn dưới ngưỡng hiện tại.
 
-Đợt chạy này diễn ra trước khi feed công khai được nối vào heuristic và trước khi chuyển model chính sang `tfidf_full_vn_6x`, nên không xác nhận hành vi của cấu hình hiện tại, trạng thái feed hoặc kết quả matching.
+Đợt chạy này diễn ra trước khi feed công khai được nối vào heuristic, nên không kiểm tra trạng thái feed hoặc kết quả matching.
 
 Đây là smoke test thuận tiện, không phải tập kiểm định độc lập: số trang ít, không có nhãn do người đánh giá độc lập gán, không tính accuracy/precision/recall/F1/AUC hay tỷ lệ false positive. Luồng Deepfake và Full Scan cũng đã được chạy cục bộ; ảnh thử không có nhãn ground truth, nên kết quả chỉ xác nhận luồng xử lý.
 
@@ -51,10 +49,6 @@ Ngày 30/11/2026, extension được chạy trên Brave với backend local. Nh�
 - Kiểm tra chéo Chrome/Edge, iframe cross-origin, DRM, video chưa tải và các kích thước màn hình.
 - Kiểm tra thao tác khoanh vùng ảnh trong scanner: tọa độ crop trên ảnh hiển thị, xác nhận request chỉ chứa crop, và kiểm tra ảnh có URL cần xác thực/cross-origin.
 - Chạy lại thủ công luồng Media Scanner trên trình duyệt sau khi chuyển tác vụ sang tab riêng; xác nhận popup đóng không hủy request và kết quả/XAI vẫn hiện sau khi quét xong.
-- Tự động hóa luồng giao diện trên Chrome/Edge: chọn chế độ, quét phishing, quét media, mở kết quả/XAI, chọn vùng ảnh, lưu cài đặt, lỗi backend và khôi phục kết quả theo tab. Bộ test hiện chỉ kiểm tra asset, manifest và cú pháp JS.
-- Lần rà ngày 05/12/2026 chỉ xem tĩnh HTML/CSS/JS vì browser host không khả dụng; giao diện không được mở hoặc thao tác trực tiếp trong lần rà này.
-- Kiểm tra keyboard/screen reader cho modal Grad-CAM và hộp chọn vùng: đưa/khôi phục focus, focus trap, phím Escape và thao tác không dùng chuột.
-- Rà lại mặc định bind/CORS trước khi phát hành: `HOST=0.0.0.0` và `ALLOWED_ORIGINS=*` trong `.env.example` chỉ phù hợp phát triển có kiểm soát; không dùng khi backend tiếp xúc mạng không tin cậy.
 - Benchmark tối thiểu 100 trang và 50 video, có CPU/RAM, p50/p95, thời gian truyền và thời gian xử lý trên thiết bị đích.
 - Hiệu chuẩn ngưỡng Deepfake theo miền web và xây tập dữ liệu ghép cặp trước khi bật điểm Fusion.
 
@@ -62,8 +56,8 @@ Ngày 30/11/2026, extension được chạy trên Brave với backend local. Nh�
 
 Các file model lớn có đuôi `.onnx`, `.h5` và `.joblib` đang bị `.gitignore` loại khỏi Git. Ngoài ra, các thư mục `modulePhishing/bundle/` và `extension/vendor/` hiện có file chưa được track trong workspace. Bộ test chạy được tại workspace này, nhưng checkout mới cần nhận đủ các file sau qua kho artifact hoặc gói phát hành:
 
-- `moduleDeepfake/weights/xception_frequency_v2_selected.onnx` và checkpoint H5 tương ứng.
-- `modulePhishing/bundle/models/tfidf_full_vn_6x.joblib`, `tfidf_url.joblib` cùng `manifest.json`, `runtime.json`, preprocessing/parser và các module bundle cần thiết. `tfidf_full.joblib` là artifact khác, không thay thế winner cấu hình hiện tại.
+- Backend mặc định cần `moduleDeepfake/weights/dinov2_frequency_selected.keras` và sidecar `dinov2_frequency_selected.json`. Checkpoint Keras bị `.gitignore` loại khỏi Git; cần khôi phục từ gói `results.zip` bằng `moduleDeepfake/extract_dinov2_checkpoint.py`. Nếu bật model list như `.env` cá nhân, còn cần các ONNX/H5 Xception và ONNX ResNet được khai báo trong list. Test artifact hiện vẫn kiểm tra cặp Xception DeepFakeFusion-399K ONNX/H5 cùng bundle Phishing.
+- `modulePhishing/bundle/models/tfidf_full.joblib`, `tfidf_url.joblib` cùng manifest/runtime/preprocess/parser của bundle.
 - `modulePhishing/data/openphish_community.txt` nếu muốn đối chiếu feed; tải lại bằng `backend/scripts/update_phishing_feed.py`. File này bị `.gitignore` loại khỏi Git và feed quá hạn sẽ tự bị bỏ qua.
 - `extension/vendor/ort/` gồm ONNX Runtime Web và WASM, cùng `extension/vendor/face_detection_yunet_2026may.onnx`.
 

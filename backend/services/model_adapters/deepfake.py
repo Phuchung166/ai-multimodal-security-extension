@@ -159,7 +159,7 @@ class DeepfakeAdapter:
                 return NormalizedPrediction(
                     status=PipelineStatus.NO_DATA,
                     metadata={"model_version": info.version, "face_detected": False,
-                              "no_data_reason": "Không phát hiện được khuôn mặt rõ nét để phân tích."},
+                              "no_data_reason": "RetinaFace did not find a usable face."},
                     processing_time_ms=round((time.perf_counter() - started) * 1000, 1),
                 )
             threshold = float(self.settings.deepfake_threshold) * 100.0
@@ -196,31 +196,15 @@ class DeepfakeAdapter:
             overlay = representative["artifacts"][0] if representative["artifacts"] else None
             onnx_inference_ms = round(onnx_inference_ms, 2)
             gradcam_ms = round(gradcam_ms, 2)
-            threshold_pct = threshold
-            is_flagged = score >= threshold_pct
-            face_summary = (
-                f"Đã phát hiện và chấm điểm 1 khuôn mặt (điểm phân tích {score:.1f}/100)."
-                if len(face_rows) == 1
-                else f"Đã chấm {len(face_rows)} khuôn mặt riêng; khuôn mặt số {representative['face_index']} có điểm cao nhất ({score:.1f}/100) và quyết định nhãn của ảnh."
-            )
-            verdict_detail = (
-                f"Mô hình nhận thấy dấu hiệu bất thường trên vùng khuôn mặt vượt ngưỡng tham khảo ({threshold_pct:.0f}/100)."
-                if is_flagged
-                else f"Điểm bất thường hiện nằm dưới ngưỡng cảnh báo ({threshold_pct:.0f}/100), chưa thấy dấu hiệu chỉnh sửa khuôn mặt rõ rệt."
-            )
-            evidence_lines = [face_summary, verdict_detail]
-            if overlay:
-                evidence_lines.append("Bản đồ nhiệt Grad-CAM đánh dấu vùng khuôn mặt ảnh hưởng nhiều nhất tới đánh giá (chỉ mang tính minh họa trực quan).")
             evidence = [{
-                "name": "Phân tích khuôn mặt & Grad-CAM" if overlay else "Phân tích đặc trưng khuôn mặt",
-                "evidence": evidence_lines,
-                "severity": "high" if is_flagged else "low",
-                "method": "Grad-CAM + Xception+DCT" if overlay else "Xception+DCT",
+                "name": "Grad-CAM trên crop khuôn mặt",
+                "evidence": [f"Đã chấm {len(face_rows)} khuôn mặt riêng. Điểm ảnh là điểm cao nhất trong các khuôn mặt; bản đồ nhiệt chỉ cho biết vùng ảnh hưởng tương đối, không phải bằng chứng nhân quả."],
+                "method": "Grad-CAM",
                 "contribution_scale": "visualization_only",
             }]
             return NormalizedPrediction(
                 status=PipelineStatus.COMPLETED,
-                classification="DEEPFAKE" if is_flagged else "AUTHENTIC",
+                classification="DEEPFAKE" if score >= threshold else "AUTHENTIC",
                 score=round(score, 1), score_type=ScoreType.MODEL_SCORE_UNCALIBRATED,
                 processing_time_ms=round((time.perf_counter() - started) * 1000, 1),
                 metadata={
@@ -240,8 +224,8 @@ class DeepfakeAdapter:
                     "threshold": self.settings.deepfake_threshold,
                     "threshold_status": "PROVISIONAL_UNCALIBRATED",
                 },
-                explanation=evidence,
-                explanation_method="Grad-CAM on the fused Xception+DCT output" if overlay else "Xception+DCT ONNX face analysis",
+                explanation=evidence if overlay else [],
+                explanation_method="Grad-CAM on the fused Xception+DCT output" if overlay else None,
             )
         except Exception as error:
             return NormalizedPrediction(

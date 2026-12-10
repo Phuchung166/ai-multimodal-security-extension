@@ -1,22 +1,10 @@
-"""SigLIP2 plus DOM cues and rule-based multimodal evidence fusion."""
+"""DOM relation evidence graph and rule-based Deepfake–Phishing fusion."""
 from __future__ import annotations
 
-import asyncio
-import logging
-from pathlib import Path
 import re
-from threading import Lock
-
-import numpy as np
 
 from config import get_settings
-from services.deepfake_service import download_image
 
-logger = logging.getLogger(__name__)
-_model = None
-_tokenizer = None
-_model_path = None
-_lock = Lock()
 _SENSITIVE_ACTION = re.compile(
     r"\b(log\s*in|sign\s*in|verify|verification|password|passcode|otp|wallet|"
     r"payment|pay|transfer|claim|withdraw|bank|account|login|confirm|unlock)\b|"
@@ -24,41 +12,67 @@ _SENSITIVE_ACTION = re.compile(
     r"chuyển tiền|nhận thưởng|rút tiền|tài khoản|xác nhận|mở khóa",
     re.IGNORECASE,
 )
+_ATTACHED_CONTEXT = {"FIGCAPTION", "ALT"}
+_GENERIC_ALT_TOKENS = {
+    "img", "image", "photo", "picture", "pic", "avatar", "icon",
+    "logo", "banner", "thumb", "thumbnail", "untitled", "none",
+    "ảnh", "hình", "hình ảnh", "biểu tượng",
+}
 
 
-def _siglip_logit(image: np.ndarray, caption: str, path: Path) -> float:
-    global _model, _tokenizer, _model_path
-    with _lock:
-        if _model_path != path:
-            import keras_hub
-            import sentencepiece
+def _has_meaningful_context(context_source: str, context_text: str) -> bool:
+    """Reject empty or generic placeholder alt attributes from escalating strength."""
+    cleaned = " ".join(str(context_text or "").split()).strip()
+    alnum = re.sub(r"[\W_]+", "", cleaned, flags=re.UNICODE)
+    if len(alnum) < 3:
+        return False
+    if context_source == "ALT" and cleaned.casefold() in _GENERIC_ALT_TOKENS:
+        return False
+    return True
 
-            _model = keras_hub.models.SigLIPBackbone.from_preset(str(path))
-            _tokenizer = sentencepiece.SentencePieceProcessor(
-                model_file=str(path / "assets" / "tokenizer" / "vocabulary.spm"),
-            )
-            _model_path = path
-        from PIL import Image
-        import re
 
-        text = caption.lower()
-        text = re.sub(r"!|\"|#|\$|%|&|\\|'|\(|\)|\*|\+|,|-|\.|/|:|;|<|=|>|\?|@|\[|\]|\^|_|`|\{|\||}|~", "", text)
-        text = re.sub(r"\s+", " ", text).strip()
-        end_id = int(_tokenizer.piece_to_id("</s>"))
-        token_ids = _tokenizer.encode(text, out_type=int)[:63] + [end_id]
-        token_ids = token_ids + [end_id] * (64 - len(token_ids))
-        resized = Image.fromarray(image.astype(np.uint8)).resize((224, 224), Image.Resampling.BICUBIC)
-        pixels = np.asarray(resized, dtype=np.float32) * (2.0 / 255.0) - 1.0
-        output = _model({
-            "images": pixels[None, ...],
-            "token_ids": np.asarray([token_ids], dtype=np.int32),
-        }, training=False)
-        return float(np.asarray(output["vision_logits"])[0, 0])
+def _relation_strength(dom_relation: str, context_source: str, context_text: str = "") -> str:
+    """Return an ordinal structural level, never a probability or semantic claim."""
+    if dom_relation == "DIRECT_IMAGE_ACTION":
+        return "STRONG"
+    if dom_relation == "SAME_SEMANTIC_CONTAINER":
+        if context_source in _ATTACHED_CONTEXT and _has_meaningful_context(context_source, context_text):
+            return "STRONG"
+        return "MODERATE"
+    if dom_relation == "SAME_PARENT":
+        return "WEAK"
+    return "NONE"
+
+
+def _build_evidence_graph(media_id: str, relation: dict, deepfake_flag: bool,
+                          page_flag: bool, sensitive_action: bool) -> dict:
+    """Expose the structural evidence path used by the decision rule."""
+    dom_relation = str(relation.get("dom_relation") or "NONE")
+    context_source = str(relation.get("context_source") or "NONE")
+    nodes = [
+        {"id": f"page:{media_id}", "type": "webpage", "phishing_flag": bool(page_flag)},
+        {"id": f"image:{media_id}", "type": "image", "deepfake_flag": bool(deepfake_flag)},
+        {"id": f"context:{media_id}", "type": "near_image_context", "source": context_source},
+        {"id": f"action:{media_id}", "type": "dom_action", "sensitive_flag": bool(sensitive_action)},
+    ]
+    edges = [{"source": f"page:{media_id}", "target": f"action:{media_id}",
+              "type": "PAGE_CONTAINS_SENSITIVE_ACTION",
+              "evidence": "CTA_KEYWORD_RULE" if sensitive_action else "NOT_SENSITIVE"}]
+    if context_source != "NONE":
+        edges.append({"source": f"image:{media_id}", "target": f"context:{media_id}",
+                      "type": "IMAGE_CONTEXT", "evidence": context_source})
+    if dom_relation != "NONE":
+        edges.append({"source": f"image:{media_id}", "target": f"action:{media_id}",
+                      "type": "DOM_RELATION", "evidence": dom_relation})
+    if dom_relation == "SAME_SEMANTIC_CONTAINER" and context_source != "NONE":
+        edges.append({"source": f"context:{media_id}", "target": f"action:{media_id}",
+                      "type": "SHARED_SEMANTIC_CONTAINER", "evidence": str(relation.get("dom_container_type") or "unknown")})
+    return {"nodes": nodes, "edges": edges}
 
 
 def fuse_multimodal_evidence(phishing_response: dict, deepfake_response: dict,
                              media_relation: dict) -> dict:
-    """Apply an explicit, non-probabilistic rule fusion across page, image, text and DOM."""
+    """Fuse branch flags with typed DOM evidence; output categorical decisions only."""
     page_class = str(phishing_response.get("classification") or "").upper()
     heuristic = phishing_response.get("heuristic_analysis") or {}
     risk_level = str(heuristic.get("risk_level") or "").upper()
@@ -67,6 +81,7 @@ def fuse_multimodal_evidence(phishing_response: dict, deepfake_response: dict,
         or bool(heuristic.get("public_url_feed_match"))
         or risk_level in {"HIGH", "CRITICAL"}
     )
+    threshold = float(get_settings().deepfake_threshold) * 100.0
     media_results = {
         str(item.get("id")): item for item in deepfake_response.get("items", [])
         if isinstance(item, dict)
@@ -74,6 +89,7 @@ def fuse_multimodal_evidence(phishing_response: dict, deepfake_response: dict,
     completed_media_count = sum(item.get("status") == "COMPLETED" for item in media_results.values())
     relations = {str(item.get("media_id")): item for item in media_relation.get("findings", [])}
     media_evidence = []
+
     for media_id, result in media_results.items():
         if result.get("status") != "COMPLETED":
             continue
@@ -82,52 +98,60 @@ def fuse_multimodal_evidence(phishing_response: dict, deepfake_response: dict,
         is_fake = label in {"DEEPFAKE", "FAKE", "MANIPULATED", "AI_GENERATED"}
         if score is not None:
             try:
-                is_fake = is_fake or float(score) >= float(get_settings().deepfake_threshold) * 100
+                is_fake = is_fake or float(score) >= threshold
             except (TypeError, ValueError):
                 pass
+
         relation = relations.get(media_id, {})
         action = str(relation.get("action_text") or "")
-        linked = relation.get("dom_relation") == "SAME_CONTAINER"
+        dom_link = str(relation.get("dom_relation") or "NONE")
+        context_source = str(relation.get("context_source") or "NONE")
+        relation_strength = _relation_strength(dom_link, context_source, str(relation.get("context_text") or ""))
         sensitive_action = bool(_SENSITIVE_ACTION.search(action))
-        logit = relation.get("alignment_logit")
-        semantic_match = bool(float(logit) > 0) if logit is not None else None
-        if is_fake and page_flag and linked and sensitive_action and semantic_match is True:
-            decision = "MULTIMODAL_CONVERGENCE"
-        elif is_fake and page_flag and linked and sensitive_action and semantic_match is False:
-            decision = "CAPTION_MISMATCH"
-        elif is_fake and page_flag and linked and sensitive_action:
-            decision = "STRUCTURAL_CONVERGENCE_SIGLIP_UNAVAILABLE"
+        graph = _build_evidence_graph(media_id, relation, is_fake, page_flag, sensitive_action)
+
+        if is_fake and page_flag and sensitive_action and relation_strength == "STRONG":
+            decision = "STRUCTURAL_CONVERGENCE"
+        elif is_fake and page_flag and sensitive_action and relation_strength in {"MODERATE", "WEAK"}:
+            decision = "REVIEW_RELATIONAL_SUPPORT"
         elif is_fake and page_flag:
             decision = "BRANCH_CONVERGENCE_NO_LINKED_ACTION"
         else:
             decision = "NO_JOINT_SUPPORT"
+
         media_evidence.append({
             "media_id": media_id,
             "deepfake_classification": label or None,
             "deepfake_score": score,
             "deepfake_flag": bool(is_fake),
-            "dom_link": relation.get("dom_relation", "NOT_AVAILABLE"),
+            "page_phishing_flag": bool(page_flag),
+            "dom_link": dom_link,
+            "dom_container_type": relation.get("dom_container_type"),
+            "context_source": context_source,
+            "context_text": relation.get("context_text", ""),
             "action_text": action,
             "sensitive_action_flag": sensitive_action,
-            "image_text_logit": logit,
-            "image_text_match": semantic_match,
+            "relation_strength": relation_strength,
+            "relation_strength_type": "ORDINAL_DOM_EVIDENCE_NOT_CONFIDENCE",
+            "evidence_graph": graph,
             "decision": decision,
         })
-    if any(row["decision"] == "MULTIMODAL_CONVERGENCE" for row in media_evidence):
-        level = "MULTIMODAL_CONVERGENCE"
-    elif any(row["decision"] == "STRUCTURAL_CONVERGENCE_SIGLIP_UNAVAILABLE" for row in media_evidence):
+
+    decisions = {row["decision"] for row in media_evidence}
+    if "STRUCTURAL_CONVERGENCE" in decisions:
         level = "STRUCTURAL_CONVERGENCE"
-    elif any(row["decision"] == "CAPTION_MISMATCH" for row in media_evidence):
-        level = "PARTIAL_CONVERGENCE_CAPTION_MISMATCH"
-    elif any(row["decision"] == "BRANCH_CONVERGENCE_NO_LINKED_ACTION" for row in media_evidence):
+    elif "REVIEW_RELATIONAL_SUPPORT" in decisions:
+        level = "REVIEW_RELATIONAL_SUPPORT"
+    elif "BRANCH_CONVERGENCE_NO_LINKED_ACTION" in decisions:
         level = "BRANCH_CONVERGENCE"
     elif page_flag or any(row["deepfake_flag"] for row in media_evidence):
         level = "SINGLE_MODALITY_SIGNAL"
     else:
         level = "NO_CONVERGING_EVIDENCE"
+
     return {
-        "method": "RULE_BASED_MULTIMODAL_EVIDENCE_FUSION",
-        "score_type": "CATEGORICAL_HEURISTIC_NOT_PROBABILITY",
+        "method": "DOM_RELATION_EVIDENCE_GRAPH_RULES_V1",
+        "score_type": "CATEGORICAL_STRUCTURAL_EVIDENCE_NOT_PROBABILITY",
         "calibrated": False,
         "decision": level,
         "components": {
@@ -138,61 +162,66 @@ def fuse_multimodal_evidence(phishing_response: dict, deepfake_response: dict,
             "page_phishing_flag": bool(page_flag),
             "media_results_count": len(media_results),
             "media_completed_count": completed_media_count,
-            "method_for_image_text": media_relation.get("method", "DOM_HEURISTIC"),
+            "relation_method": media_relation.get("method", "DOM_RELATION_EVIDENCE_GRAPH_RULES_V1"),
         },
         "media_evidence": media_evidence,
-        "rule": "Chỉ hội tụ đa phương thức khi trang có tín hiệu phishing, ảnh có tín hiệu deepfake, ảnh cùng khối DOM với hành động nhạy cảm và logit SigLIP2 ảnh–chú thích > 0. Khi thiếu logit, chỉ trả hội tụ cấu trúc.",
-        "limitation": "Các luật và logit ảnh–chữ chưa được hiệu chuẩn trên tập trang–media ghép cặp; đây là mức hội tụ bằng chứng, không phải xác suất hay kết luận nhân quả.",
+        "rule": "Kết hợp cờ Deepfake và Phishing với đường bằng chứng DOM có mức mạnh/vừa/yếu. Mức mạnh cần liên kết ảnh–hành động trực tiếp hoặc cùng khối ngữ nghĩa có caption/alt; mức vừa/yếu chỉ trả về xem xét, không khẳng định quan hệ ngữ nghĩa.",
+        "limitation": "Các mức quan hệ phản ánh cấu trúc DOM và nguồn ngữ cảnh, không xác minh nội dung caption, danh tính người trong ảnh hoặc quan hệ nhân quả. Không tạo xác suất fusion.",
     }
 
 
 async def inspect_media_relations(media: list[dict], deepfake_response: dict) -> dict:
-    """Run optional SigLIP2 for descriptive captions; keep DOM evidence independently."""
-    settings = get_settings()
-    preset = settings.siglip2_model_dir
-    enabled = preset.is_dir() and (preset / "config.json").is_file() and (preset / "model.weights.h5").is_file()
+    """Extract per-image DOM edges; no image-text model is required or loaded."""
     completed = {
         str(item.get("id")): item for item in deepfake_response.get("items", [])
         if isinstance(item, dict) and item.get("status") == "COMPLETED"
     }
     findings = []
-    model_calls = 0
     for item in media[:10]:
         identity = str(item.get("id", ""))
         context = str(item.get("context_text") or "").strip()[:240]
-        action = str(item.get("action_text") or "").strip()[:120]
-        linked = bool(item.get("same_action_container")) and bool(action)
-        finding = {
+        action = str(item.get("action_text") or "").strip()[:400]
+        dom_relation = str(item.get("dom_relation") or "").strip().upper()
+        if dom_relation not in {"DIRECT_IMAGE_ACTION", "SAME_SEMANTIC_CONTAINER", "SAME_PARENT", "NONE"}:
+            dom_relation = "SAME_SEMANTIC_CONTAINER" if item.get("same_action_container") and action else "NONE"
+        if not action and dom_relation != "DIRECT_IMAGE_ACTION":
+            dom_relation = "NONE"
+        context_source = str(item.get("context_source") or "NONE").strip().upper()
+        if context_source not in {"FIGCAPTION", "ALT", "NEARBY_TEXT", "NONE"}:
+            context_source = "NONE"
+        strength = _relation_strength(dom_relation, context_source, context)
+        edges = []
+        if context:
+            edges.append({"source": f"image:{identity}", "target": f"context:{identity}",
+                          "type": "IMAGE_CONTEXT", "evidence": context_source})
+        if dom_relation != "NONE":
+            edges.append({"source": f"image:{identity}", "target": f"action:{identity}",
+                          "type": "DOM_RELATION", "evidence": dom_relation})
+        if dom_relation == "SAME_SEMANTIC_CONTAINER":
+            edges.append({"source": f"context:{identity}", "target": f"action:{identity}",
+                          "type": "SHARED_SEMANTIC_CONTAINER",
+                          "evidence": str(item.get("dom_container_type") or "unknown")})
+        findings.append({
             "media_id": identity,
             "context_text": context,
+            "context_source": context_source,
             "action_text": action,
-            "dom_relation": "SAME_CONTAINER" if linked else "NO_ACTION_LINK",
-            "alignment_status": "NOT_RUN",
-            "alignment_logit": None,
-        }
-        if enabled and context and identity in completed and model_calls >= 2:
-            finding["alignment_status"] = "SKIPPED_LIMIT"
-        elif enabled and context and identity in completed:
-            model_calls += 1
-            image = await download_image(str(item.get("src") or ""))
-            if image is None:
-                finding["alignment_status"] = "IMAGE_UNAVAILABLE"
-            else:
-                try:
-                    logit = await asyncio.to_thread(_siglip_logit, image, context, preset)
-                    if np.isfinite(logit):
-                        finding["alignment_logit"] = round(logit, 4)
-                        finding["alignment_status"] = "AVAILABLE"
-                    else:
-                        finding["alignment_status"] = "MODEL_ERROR"
-                except Exception:
-                    logger.exception("SigLIP2 image-text alignment failed")
-                    finding["alignment_status"] = "MODEL_ERROR"
-        findings.append(finding)
+            "dom_relation": dom_relation,
+            "dom_container_type": str(item.get("dom_container_type") or "unknown"),
+            "direct_action_link": bool(item.get("direct_action_link")),
+            "relation_strength": strength,
+            "relation_strength_type": "ORDINAL_DOM_EVIDENCE_NOT_CONFIDENCE",
+            "deepfake_result_available": identity in completed,
+            "evidence_graph": {"nodes": [
+                {"id": f"image:{identity}", "type": "image"},
+                {"id": f"context:{identity}", "type": "near_image_context", "source": context_source},
+                {"id": f"action:{identity}", "type": "dom_action"},
+            ], "edges": edges},
+        })
     return {
-        "method": "SIGLIP2_PLUS_DOM" if enabled else "DOM_HEURISTIC",
-        "model": "siglip2_base_patch16_224" if enabled else None,
-        "score_type": "UNVALIDATED_IMAGE_TEXT_LOGIT" if enabled else None,
+        "method": "DOM_RELATION_EVIDENCE_GRAPH_RULES_V1",
+        "model": None,
+        "score_type": None,
         "findings": findings,
-        "limitation": "Caption similarity and DOM proximity do not establish that a manipulated image supports a phishing action.",
+        "limitation": "DOM proximity and attached captions are structural cues; they do not establish semantic endorsement.",
     }

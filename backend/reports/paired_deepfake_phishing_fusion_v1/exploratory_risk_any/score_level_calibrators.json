@@ -1,0 +1,33 @@
+{
+  "target": "page_label OR media_label in the controlled case-control cohort",
+  "fit_split": "calibration",
+  "calibration_method": "one-dimensional Platt scaling",
+  "population_warning": "not representative of live-web prevalence; do not use probabilities online",
+  "models": {
+    "Deepfake only": {
+      "intercept": 0.07021309942791154,
+      "slope": 2.3276494751417833
+    },
+    "Phishing only": {
+      "intercept": 0.34866535368130425,
+      "slope": 1.147954937391325
+    },
+    "max score": {
+      "intercept": -2.025854499344574,
+      "slope": 3.6747280477403583
+    },
+    "fixed 0.75P+0.25D": {
+      "intercept": -0.5643892028935082,
+      "slope": 2.729259119088692
+    }
+  },
+  "thresholds_selected_on_selection": {
+    "Deepfake only": 0.8526900424284753,
+    "Phishing only": 0.7939086520436708,
+    "max score": 0.7690156859355868,
+    "fixed 0.75P+0.25D": 0.7830351733307737,
+    "logistic + Platt": 0.854710599316074,
+    "heuristic OR (fixed 0.50/0.50)": 0.5,
+    "heuristic OR (selection-tuned branches)": 0.5
+  }
+}

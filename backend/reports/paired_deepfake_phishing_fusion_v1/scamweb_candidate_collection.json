@@ -1,0 +1,11 @@
+{
+  "dataset": "kirco567/ScamWeb-Dataset",
+  "dataset_revision": "b01777014803593e6ff32fa6f1182fed2d546d77",
+  "split": "full",
+  "rows_scanned": 5658,
+  "phishing_candidates": 111,
+  "screenshots_available": 111,
+  "candidate_csv": "C:\\Users\\tranv\\OneDrive\\Desktop\\research\\ai-multimodal-security-extension\\backend\\data\\scamweb_phishing_candidates.csv",
+  "collection_scope": "metadata and screenshot availability only; no live URLs, MHTML, or image bytes fetched",
+  "license_note": "Use screenshots locally for research only after reviewing third-party content rights; do not redistribute them by default."
+}

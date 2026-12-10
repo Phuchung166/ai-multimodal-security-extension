@@ -441,6 +441,116 @@ function getXaiColor(weight, direction) {
   return `rgba(245,158,11,${0.3 + weight * 0.7})`;
 }
 
+const RELATION_GRAPH_DECISION_POLICY = {
+  STRUCTURAL_CONVERGENCE: {
+    level: 'warning',
+    badge: 'Hội tụ cấu trúc',
+    gaugeText: '?',
+    gaugeMax: 'đồ thị DOM',
+    ringPercent: 75,
+    summary: 'Đồ thị ghi nhận đường cấu trúc mạnh giữa ảnh bị nhánh Deepfake đánh dấu và CTA nhạy cảm trên trang bị nhánh Phishing đánh dấu.',
+    bannerLevel: 'warning',
+    shouldWarnPage: true,
+  },
+  REVIEW_RELATIONAL_SUPPORT: {
+    level: 'warning',
+    badge: 'Cần xem xét liên kết',
+    gaugeText: '?',
+    gaugeMax: 'bằng chứng DOM',
+    ringPercent: 55,
+    summary: 'Hai nhánh cùng có tín hiệu và CTA nhạy cảm xuất hiện gần ảnh, nhưng đường liên kết DOM chưa đủ mạnh để kết luận hội tụ.',
+    bannerLevel: null,
+    shouldWarnPage: false,
+  },
+  BRANCH_CONVERGENCE: {
+    level: 'warning',
+    badge: 'Hai nhánh cảnh báo',
+    gaugeText: '?',
+    gaugeMax: 'đồ thị DOM',
+    ringPercent: 60,
+    summary: 'Hai nhánh Phishing và Deepfake cùng phát tín hiệu; chưa thấy đường DOM nối ảnh với CTA nhạy cảm.',
+    bannerLevel: null,
+    shouldWarnPage: false,
+  },
+  BRANCH_CONVERGENCE_NO_LINKED_ACTION: {
+    level: 'warning',
+    badge: 'Hai nhánh cảnh báo',
+    gaugeText: '?',
+    gaugeMax: 'đồ thị DOM',
+    ringPercent: 60,
+    summary: 'Hai nhánh Phishing và Deepfake cùng phát tín hiệu; chưa thấy đường DOM nối ảnh với CTA nhạy cảm.',
+    bannerLevel: null,
+    shouldWarnPage: false,
+  },
+  SINGLE_MODALITY_SIGNAL: {
+    level: 'warning',
+    badge: 'Cảnh báo một nhánh',
+    gaugeText: '?',
+    gaugeMax: 'đồ thị DOM',
+    ringPercent: 45,
+    summary: 'Một trong hai nhánh ghi nhận tín hiệu; chưa có đủ bằng chứng để tạo kết quả hội tụ.',
+    bannerLevel: null,
+    shouldWarnPage: false,
+  },
+  NO_CONVERGING_EVIDENCE: {
+    level: 'safe',
+    badge: 'Chưa thấy hội tụ',
+    gaugeText: '✓',
+    gaugeMax: 'đồ thị DOM',
+    ringPercent: 100,
+    summary: 'Hai nhánh hoàn tất; đồ thị chưa ghi nhận tín hiệu hội tụ (đây không phải xác suất an toàn tuyệt đối).',
+    bannerLevel: null,
+    shouldWarnPage: false,
+  },
+};
+
+function getRelationGraphDecision(fusionResult = {}) {
+  const decision = String(fusionResult?.multimodal_fusion?.decision || '').trim();
+  if (!decision || !RELATION_GRAPH_DECISION_POLICY[decision]) return null;
+  if (decision === 'NO_CONVERGING_EVIDENCE' && fusionResult?.status !== 'COMPLETED') return null;
+  return { decision, ...RELATION_GRAPH_DECISION_POLICY[decision] };
+}
+
+function hasCalibratedPhishingDanger(phishingResult, threshold) {
+  if (!phishingResult || phishingResult.status !== 'COMPLETED') return false;
+  if (isCalibratedScoreType(phishingResult.score_type)
+    && Number.isFinite(phishingResult.overall_score)
+    && phishingResult.overall_score >= threshold) {
+    return true;
+  }
+  const members = Array.isArray(phishingResult.model_predictions) ? phishingResult.model_predictions : [];
+  return members.some(item => (
+    item?.status === 'COMPLETED'
+    && isCalibratedScoreType(item?.score_type)
+    && (String(item?.classification || '').toUpperCase() === 'PHISHING'
+      || (Number.isFinite(Number(item?.score)) && Number(item.score) >= threshold))
+  ));
+}
+
+function selectImagesForScan(media = [], limit = MAX_SCAN_IMAGES) {
+  const candidates = (media || [])
+    .filter(item => item?.type === 'image' && item.src)
+    .map((item, index) => {
+      const w = Number(item.width) || 0;
+      const h = Number(item.height) || 0;
+      const area = w * h;
+      const substantial = w >= 96 && h >= 96 ? 1 : 0;
+      const hasContext = (item.context_source && item.context_source !== 'NONE') ? 1 : 0;
+      const actionLink = item.direct_action_link ? 2 : item.same_action_container ? 1 : 0;
+      const loadedScore = item.loaded !== false ? 1 : 0;
+      return { item, index, substantial, actionLink, hasContext, loadedScore, area };
+    });
+  candidates.sort((a, b) => (
+    (b.substantial - a.substantial)
+    || (b.actionLink - a.actionLink)
+    || (b.hasContext - a.hasContext)
+    || (b.loadedScore - a.loadedScore)
+    || (b.area - a.area)
+    || (a.index - b.index)
+  ));
+  return candidates.slice(0, limit).map(({ item }) => item);
+}
+
 // ============================================================
 // RING ANIMATION (SVG circle)
 // ============================================================
@@ -576,11 +686,42 @@ const UI = {
     const badge = document.getElementById('riskBadge');
     const dot = document.getElementById('riskStatusDot');
     const text = document.getElementById('riskStatusText');
-    const gaugeMax = document.getElementById('gaugeMax');
+    const gaugeMax = document.getElementById('gaugeMax') || document.querySelector('.risk-score-max');
     const circle = document.getElementById('riskCircle');
     const ring = document.getElementById('ringFill');
+    const relationGraphPolicy = getRelationGraphDecision(fusionResult);
+    const gradMap = { safe: 'url(#ringGradSafe)', warning: 'url(#ringGradWarn)', danger: 'url(#ringGradDanger)' };
     document.getElementById('urlStatusDot').className = 'url-status';
-    if (combined === null) {
+    if (combined !== null) {
+      const suppliedLevel = String(fusionResult.risk_level || '').toLowerCase();
+      const level = ['safe', 'warning', 'danger'].includes(suppliedLevel) ? suppliedLevel : getRiskLevel(combined);
+      const riskLabel = ({ safe: 'Rủi ro thấp', low: 'Rủi ro thấp', warning: 'Cần chú ý', medium: 'Cần chú ý', danger: 'Rủi ro cao', high: 'Rủi ro cao', critical: 'Rủi ro nghiêm trọng' })[suppliedLevel]
+        || fusionResult.risk_level || getRiskLabel(combined);
+      riskCard.className = `risk-card ${level}`;
+      badge.className = `risk-badge ${level}`;
+      badge.textContent = riskLabel;
+      badge.title = riskLabel;
+      document.getElementById('urlStatusDot').className = `url-status ${level}`;
+      dot.className = `status-dot ${level}`;
+      text.textContent = `${riskLabel}. Hãy xem các dấu hiệu bên dưới để biết thêm.`;
+      if (gaugeMax) gaugeMax.textContent = '/ 100';
+      animateRing(combined, level);
+    } else if (relationGraphPolicy) {
+      riskCard.className = `risk-card ${relationGraphPolicy.level}`;
+      badge.className = `risk-badge ${relationGraphPolicy.level}`;
+      badge.textContent = relationGraphPolicy.badge;
+      badge.title = `${relationGraphPolicy.summary} (${statusLabel})`;
+      document.getElementById('urlStatusDot').className = `url-status ${relationGraphPolicy.level}`;
+      dot.className = `status-dot ${relationGraphPolicy.level}`;
+      text.textContent = relationGraphPolicy.summary;
+      document.getElementById('gaugeValue').textContent = relationGraphPolicy.gaugeText;
+      if (gaugeMax) gaugeMax.textContent = relationGraphPolicy.gaugeMax;
+      circle.className = `risk-score-circle ${relationGraphPolicy.level}`;
+      if (ring) {
+        ring.setAttribute('stroke', gradMap[relationGraphPolicy.level] || 'url(#ringGrad)');
+        ring.style.strokeDashoffset = String(238.76 * (1 - relationGraphPolicy.ringPercent / 100));
+      }
+    } else {
       const completedCount = [df, ph].filter(v => v !== null).length;
       if (completedCount > 0 && ['UNVALIDATED', 'PARTIAL', 'UNAVAILABLE'].includes(assessmentStatus)) {
         riskCard.className = 'risk-card complete';
@@ -610,20 +751,6 @@ const UI = {
         circle.className = 'risk-score-circle';
         if (ring) ring.style.strokeDashoffset = '238.76';
       }
-    } else {
-      const suppliedLevel = String(fusionResult.risk_level || '').toLowerCase();
-      const level = ['safe', 'warning', 'danger'].includes(suppliedLevel) ? suppliedLevel : getRiskLevel(combined);
-      const riskLabel = ({ safe: 'Rủi ro thấp', low: 'Rủi ro thấp', warning: 'Cần chú ý', medium: 'Cần chú ý', danger: 'Rủi ro cao', high: 'Rủi ro cao', critical: 'Rủi ro nghiêm trọng' })[suppliedLevel]
-        || fusionResult.risk_level || getRiskLabel(combined);
-      riskCard.className = `risk-card ${level}`;
-      badge.className = `risk-badge ${level}`;
-      badge.textContent = riskLabel;
-      badge.title = riskLabel;
-      document.getElementById('urlStatusDot').className = `url-status ${level}`;
-      dot.className = `status-dot ${level}`;
-      text.textContent = `${riskLabel}. Hãy xem các dấu hiệu bên dưới để biết thêm.`;
-      if (gaugeMax) gaugeMax.textContent = '/ 100';
-      animateRing(combined, level);
     }
     for (const [name, score, branchResult] of [['deepfake', df, deepfakeResult], ['phishing', ph, phishingResult]]) {
       const value = document.getElementById(`${name}SubVal`);
@@ -773,43 +900,38 @@ const UI = {
 
     const totalAvailable = dfItems.length + phModelItems.length + phRuleItems.length;
     const fusionNote = fusionResult?.overall_assessment?.summary || fusionResult?.recommendation;
+    const relation = fusionResult?.media_relation || {};
     const joint = fusionResult?.multimodal_fusion;
-    const jointLabels = {
-      MULTIMODAL_CONVERGENCE: 'Tín hiệu đa phương thức hội tụ',
-      STRUCTURAL_CONVERGENCE: 'Có liên kết DOM; SigLIP2 chưa khả dụng',
-      STRUCTURAL_CONVERGENCE_SIGLIP_UNAVAILABLE: 'Có liên kết DOM; SigLIP2 chưa khả dụng',
-      PARTIAL_CONVERGENCE_CAPTION_MISMATCH: 'Có liên kết DOM nhưng ảnh chưa khớp ngữ cảnh',
-      CAPTION_MISMATCH: 'Ảnh chưa khớp với ngữ cảnh mô tả',
+    const decisionNames = {
+      STRUCTURAL_CONVERGENCE: 'Có đường bằng chứng DOM mạnh',
+      REVIEW_RELATIONAL_SUPPORT: 'Liên kết DOM cần xem xét',
       BRANCH_CONVERGENCE: 'Hai nhánh cùng cảnh báo; chưa thấy liên kết ảnh–hành động',
       BRANCH_CONVERGENCE_NO_LINKED_ACTION: 'Hai nhánh cùng cảnh báo; chưa thấy liên kết ảnh–hành động',
-      NO_JOINT_SUPPORT: 'Chưa đủ bằng chứng để ghép cặp',
+      NO_JOINT_SUPPORT: 'Chưa đủ tín hiệu ghép cặp',
       SINGLE_MODALITY_SIGNAL: 'Chỉ một modality có tín hiệu',
       NO_CONVERGING_EVIDENCE: 'Chưa có tín hiệu hội tụ',
     };
     const jointRows = (joint?.media_evidence || []).map(item => {
-      const score = item.deepfake_score == null ? '' : ' (' + escapeHtml(String(item.deepfake_score)) + '/100)';
-      const imageText = item.image_text_match == null
-        ? 'chưa có kết quả'
-        : (item.image_text_match ? 'khớp' : 'không khớp') + ' (logit ' + escapeHtml(String(item.image_text_logit)) + ')';
-      const action = item.action_text ? ' · "' + escapeHtml(String(item.action_text)) + '"' : '';
-      return '<div class="fusion-evidence-row">Ảnh ' + escapeHtml(String(item.media_id || ''))
-        + ' · Deepfake: ' + (item.deepfake_flag ? 'có cờ' : 'không có cờ') + score
-        + ' · DOM: ' + escapeHtml(String(item.dom_link || 'không rõ'))
-        + ' · hành động nhạy cảm: ' + (item.sensitive_action_flag ? 'có' : 'không') + action
-        + ' · SigLIP2: ' + imageText
-        + ' · kết quả: ' + escapeHtml(String(jointLabels[item.decision] || item.decision || 'chưa phân loại'))
-        + '</div>';
+      const score = item.deepfake_score == null ? '' : ` (${escapeHtml(String(item.deepfake_score))}/100)`;
+      const graphEdges = (item.evidence_graph?.edges || []).map(edge => `${edge.type}:${edge.evidence}`).join(' → ');
+      const action = item.action_text ? ` · “${escapeHtml(String(item.action_text))}”` : '';
+      return `<div class="fusion-evidence-row">Ảnh ${escapeHtml(String(item.media_id || ''))}`
+        + ` · Deepfake: ${item.deepfake_flag ? 'có cờ' : 'không có cờ'}${score}`
+        + ` · Phishing: ${item.page_phishing_flag ? 'có cờ' : 'không có cờ'}`
+        + ` · quan hệ DOM: ${escapeHtml(String(item.dom_link || 'không rõ'))} (${escapeHtml(String(item.relation_strength || 'NONE'))})`
+        + ` · ngữ cảnh: ${escapeHtml(String(item.context_source || 'NONE'))}`
+        + ` · CTA nhạy cảm: ${item.sensitive_action_flag ? 'có' : 'không'}${action}`
+        + (graphEdges ? ` · đường bằng chứng: ${escapeHtml(graphEdges)}` : '')
+        + ` · kết quả: ${escapeHtml(String(decisionNames[item.decision] || item.decision || 'chưa phân loại'))}</div>`;
     }).join('');
-    const jointPanel = joint?.decision
-      ? '<div class="detail-section multimodal-fusion-card"><div class="detail-section-title">Hợp nhất bằng chứng đa phương thức</div>'
-        + '<div class="module-score-label">' + escapeHtml(String(jointLabels[joint.decision] || joint.decision))
-        + ' · phân loại heuristic, không phải xác suất</div>'
-        + '<div class="signal-desc">Phishing: ' + (joint.components?.page_phishing_flag ? 'có tín hiệu' : 'chưa có tín hiệu')
-        + ' · Deepfake: ' + escapeHtml(String(joint.components?.media_completed_count ?? 0)) + '/'
-        + escapeHtml(String(joint.components?.media_results_count ?? 0)) + ' ảnh có kết quả'
-        + ' · ngữ cảnh ảnh: ' + escapeHtml(String(joint.components?.method_for_image_text || 'DOM_HEURISTIC')) + '</div>'
-        + (jointRows || '<div class="empty-detail-desc">Chưa có ảnh hoàn tất để ghép với kết quả trang.</div>')
-        + '<div class="empty-detail-desc">' + escapeHtml(String(joint.limitation || 'Mức hội tụ chưa được hiệu chuẩn trên tập trang–ảnh ghép cặp.')) + '</div></div>'
+    const jointPanel = joint?.method
+      ? `<div class="detail-section multimodal-fusion-card"><div class="detail-section-title">Đồ thị bằng chứng DOM · Deepfake–Phishing</div>`
+        + `<div class="module-score-label">${escapeHtml(String(decisionNames[joint.decision] || joint.decision))} · luật phân cấp, không phải xác suất</div>`
+        + `<div class="signal-desc">Phishing: ${joint.components?.page_phishing_flag ? 'có tín hiệu' : 'chưa có tín hiệu'}`
+        + ` · Deepfake: ${escapeHtml(String(joint.components?.media_completed_count ?? 0))}/${escapeHtml(String(joint.components?.media_results_count ?? 0))} ảnh có kết quả`
+        + ` · phương pháp: ${escapeHtml(String(joint.method || 'DOM_RELATION_EVIDENCE_GRAPH_RULES_V1'))}</div>`
+        + (jointRows || '<div class="empty-detail-desc">Chưa có ảnh hoàn tất để dựng đường bằng chứng.</div>')
+        + `<div class="empty-detail-desc">${escapeHtml(String(joint.limitation || relation.limitation || 'Mức liên kết biểu thị bằng chứng DOM, không phải xác suất hay xác nhận ngữ nghĩa.'))}</div></div>`
       : '';
     const statusParts = [];
     if (!dfItems.length && deepfakeResult?.explanation?.message) {
@@ -1900,23 +2022,22 @@ function branchResponse(fusion, branchName) {
   };
 }
 
-function notifyScanCompleteBadge(tabId, fusion = null) {
+function notifyScanCompleteBadge(tabId, fusion = null, phishingResult = null) {
   if (!tabId || typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
-  const combinedScore = Number.isFinite(fusion?.combined_score) ? fusion.combined_score : null;
-  const suppliedLevel = String(fusion?.risk_level || '').toLowerCase();
-  const computedLevel = combinedScore === null
-    ? null
-    : (['safe', 'warning', 'danger'].includes(suppliedLevel) ? suppliedLevel : getRiskLevel(combinedScore));
+  const heuristic = phishingResult?.heuristic_analysis;
+  const phishingThreat = !fusion && phishingResult && (
+    String(phishingResult.classification || '').toUpperCase() === 'PHISHING'
+    || heuristic?.public_url_feed_match === true
+    || heuristic?.risk_level === 'CRITICAL'
+    || (Array.isArray(phishingResult.model_predictions)
+      && phishingResult.model_predictions.some(m => String(m?.classification || '').toUpperCase() === 'PHISHING'))
+  );
   chrome.runtime.sendMessage({
     action: 'scanComplete',
     tabId,
     fusionStatus: fusion?.status || 'NO_DATA',
-    fusionScoreAvailable: fusion?.fusion_score_available === true,
-    fusionValidationStatus: fusion?.fusion_validation_status || 'UNVALIDATED',
-    scoreType: fusion?.score_type || '',
-    combinedScore,
-    riskLevel: computedLevel,
-    riskThreshold: State.settings.riskThreshold,
+    multimodalDecision: fusion?.multimodal_fusion?.decision || null,
+    phishingDecision: phishingThreat ? 'PHISHING_SIGNAL' : null,
   }).catch(() => { });
 }
 
@@ -1972,9 +2093,9 @@ async function detectFaceInImageUrl(imageUrl, timeoutMs = 1300) {
 }
 
 async function selectSmartScanImages(mediaItems, maxCount = MAX_SCAN_IMAGES) {
-  const candidates = (mediaItems || [])
-    .filter(item => item.type === 'image' && item.loaded !== false && !/\.svg(\?|$)/i.test(String(item.src || '')))
-    .sort((a, b) => scoreImageCandidate(b) - scoreImageCandidate(a));
+  const rankedByDom = selectImagesForScan(mediaItems, (mediaItems || []).length);
+  const candidates = rankedByDom
+    .filter(item => item.loaded !== false && !/\.svg(\?|$)/i.test(String(item.src || '')));
   if (!candidates.length) return [];
 
   const pool = candidates.slice(0, 15);
@@ -1996,7 +2117,7 @@ async function selectSmartScanImages(mediaItems, maxCount = MAX_SCAN_IMAGES) {
 
   const chosen = [...faceCandidates, ...unknownCandidates];
   if (!chosen.length) chosen.push(...noFaceCandidates.slice(0, Math.min(3, noFaceCandidates.length)));
-  return chosen.slice(0, maxCount).map(({ id, src, type, width, height }) => ({ id, src, type, width, height }));
+  return chosen.slice(0, maxCount).map(item => ({ ...item }));
 }
 
 function syncPageWarningBanner(tabId, pageUrl, phishingResult = null, fusionResult = null) {
@@ -2005,40 +2126,35 @@ function syncPageWarningBanner(tabId, pageUrl, phishingResult = null, fusionResu
   let domain = '';
   try { domain = new URL(pageUrl).hostname; } catch { domain = ''; }
 
-  const fusionDanger = fusionResult?.status === 'COMPLETED'
-    && fusionResult?.fusion_score_available === true
-    && fusionResult?.fusion_validation_status === 'VALIDATED'
-    && isCalibratedScoreType(fusionResult?.score_type)
-    && (['danger', 'high', 'critical'].includes(String(fusionResult?.risk_level || '').toLowerCase())
-      || (Number.isFinite(fusionResult?.combined_score) && fusionResult.combined_score >= threshold));
+  const relationGraphPolicy = getRelationGraphDecision(fusionResult);
+  const relationGraphIntervention = Boolean(relationGraphPolicy?.shouldWarnPage);
 
-  const phCalibratedDanger = phishingResult?.status === 'COMPLETED'
-    && isCalibratedScoreType(phishingResult?.score_type)
-    && Number.isFinite(phishingResult?.overall_score)
-    && phishingResult.overall_score >= threshold;
+  const phCalibratedDanger = hasCalibratedPhishingDanger(phishingResult, threshold);
 
   const heuristic = phishingResult?.heuristic_analysis;
   const feedHit = heuristic?.public_url_feed_match === true;
   const heuristicCritical = heuristic && (heuristic.risk_level === 'CRITICAL'
     || (Number.isFinite(Number(heuristic.score)) && Number(heuristic.score) >= threshold));
 
-  if (fusionDanger || phCalibratedDanger || feedHit || heuristicCritical) {
-    const scoreVal = fusionDanger
-      ? `${Number(fusionResult.combined_score).toFixed(0)}/100`
+  if (relationGraphIntervention || phCalibratedDanger || feedHit || heuristicCritical) {
+    const scoreText = relationGraphIntervention
+      ? `${relationGraphPolicy.badge} (đồ thị DOM)`
       : phCalibratedDanger
         ? `${Number(phishingResult.overall_score).toFixed(0)}/100`
         : `${Number(heuristic.score).toFixed(0)}/100 (sơ bộ)`;
+    const level = (feedHit || phCalibratedDanger || heuristicCritical || relationGraphPolicy?.bannerLevel === 'danger')
+      ? 'danger' : 'warning';
+    const title = relationGraphIntervention
+      ? 'Cảnh báo theo đồ thị bằng chứng DOM'
+      : 'Cảnh báo rủi ro trang web';
     const summary = feedHit
       ? 'Địa chỉ trang khớp với danh sách trang lừa đảo công khai. Không nên nhập mật khẩu, mã OTP hay thông tin thanh toán.'
-      : 'Phát hiện nhiều dấu hiệu rủi ro cao trên trang này. Hãy kiểm tra kỹ tên miền trước khi đăng nhập hoặc giao dịch.';
+      : relationGraphIntervention
+        ? relationGraphPolicy.summary
+        : 'Phát hiện nhiều dấu hiệu rủi ro cao trên trang này. Hãy kiểm tra kỹ tên miền trước khi đăng nhập hoặc giao dịch.';
     chrome.tabs.sendMessage(tabId, {
       action: 'showWarningBanner',
-      payload: {
-        title: 'Cảnh báo rủi ro trang web',
-        domain,
-        scoreText: scoreVal,
-        summary,
-      },
+      payload: { level, title, domain, scoreText, summary },
     }).catch(() => { });
   } else {
     chrome.tabs.sendMessage(tabId, { action: 'hideWarningBanner' }).catch(() => { });
@@ -2127,11 +2243,19 @@ async function runScan() {
     State.mediaItems = media;
     document.getElementById('riskStatusText').textContent = 'Đang sàng lọc ảnh phù hợp trên trang…';
     const images = (await selectSmartScanImages(media, MAX_SCAN_IMAGES)).map(selected => {
-      const source = media.find(item => item.id === selected.id) || {};
+      const source = media.find(item => item.id === selected.id) || selected || {};
       return {
-        ...selected,
+        id: selected.id,
+        src: selected.src,
+        type: selected.type,
+        width: selected.width,
+        height: selected.height,
         context_text: source.context_text || source.alt || '',
+        context_source: source.context_source || 'NONE',
         action_text: source.action_text || '',
+        dom_relation: source.dom_relation || 'NONE',
+        dom_container_type: source.dom_container_type || 'none',
+        direct_action_link: Boolean(source.direct_action_link),
         same_action_container: Boolean(source.same_action_container),
       };
     });
@@ -2164,7 +2288,7 @@ async function runScan() {
         url_metrics: storedPage.dom.page_url_metrics, ts: Date.now()
       },
     });
-    notifyScanCompleteBadge(tab.id, fusion);
+    notifyScanCompleteBadge(tab.id, fusion, phishingResult);
     syncPageWarningBanner(tab.id, State.currentUrl, phishingResult, fusion);
   } catch (error) {
     console.error('[AI Web] Full scan failed:', error);
@@ -2223,7 +2347,7 @@ async function runPhishingOnly() {
           ts: Date.now(),
         },
       });
-      notifyScanCompleteBadge(tab.id, null);
+      notifyScanCompleteBadge(tab.id, null, result);
       syncPageWarningBanner(tab.id, State.currentUrl, result, null);
     }
   } catch (error) {
@@ -2367,10 +2491,13 @@ async function saveSettings() {
       UI.renderOverallResult(State.results.deepfake, State.results.phishing, State.results.fusion);
       UI.renderDeepfakeModule(State.results.deepfake);
       UI.renderPhishingModule(State.results.phishing);
-      notifyScanCompleteBadge(State.currentTabId, State.results.fusion);
+      notifyScanCompleteBadge(State.currentTabId, State.results.fusion, State.results.phishing);
+      syncPageWarningBanner(State.currentTabId, State.currentUrl, State.results.phishing, State.results.fusion);
     } else if (State.results.phishing) {
       UI.renderPhishingModule(State.results.phishing);
       UI.renderSingleBranchResult('phishing', State.results.phishing);
+      notifyScanCompleteBadge(State.currentTabId, null, State.results.phishing);
+      syncPageWarningBanner(State.currentTabId, State.currentUrl, State.results.phishing, null);
     }
     UI.renderXAI(State.results.deepfake, State.results.phishing, State.results.fusion || {});
   }
@@ -2529,7 +2656,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     resultEl.textContent = 'Đang kiểm tra...';
     resultEl.className = 'conn-result';
     try {
-      await ApiService.checkHealth(endpoint);
+      const health = await ApiService.checkHealth(endpoint);
+      syncDeepfakeDetectorOptions(health);
       resultEl.textContent = '✓ Kết nối thành công';
       resultEl.className = 'conn-result success';
     } catch {
