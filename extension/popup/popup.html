@@ -55,6 +55,13 @@
       </div>
       <div class="url-copy"><span class="url-text" id="currentUrl" title="">Đang tải trang…</span><span
           class="site-title" id="siteTitle">Trang hiện tại</span></div>
+      <button type="button" class="copy-url-btn" id="copyUrlBtn" title="Sao chép địa chỉ trang"
+        aria-label="Sao chép địa chỉ trang">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+      </button>
       <span class="https-label" id="httpsLabel">—</span>
       <div class="url-status" id="urlStatusDot" aria-hidden="true"></div>
     </div>
@@ -147,6 +154,10 @@
             <div class="status-dot idle" id="riskStatusDot"></div>
             <span id="riskStatusText" aria-live="polite">Chọn nội dung cần kiểm tra để bắt đầu</span>
           </div>
+          <div class="scan-progress-track" id="scanProgressTrack" hidden>
+            <div class="scan-progress-bar"></div>
+          </div>
+          <div class="last-scan-meta" id="lastScanTime" hidden></div>
         </div>
 
       </div>
@@ -188,7 +199,7 @@
     <div class="modules-grid">
 
       <!-- Deepfake Module -->
-      <div class="module-card" id="deepfakeCard">
+      <div class="module-card" id="deepfakeCard" tabindex="0" role="button" aria-label="Mở chi tiết kiểm tra ảnh và video">
         <div class="module-header">
           <div class="module-icon deepfake-icon">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -216,7 +227,7 @@
       </div>
 
       <!-- Phishing Module -->
-      <div class="module-card" id="phishingCard">
+      <div class="module-card" id="phishingCard" tabindex="0" role="button" aria-label="Mở chi tiết kiểm tra trang web">
         <div class="module-header">
           <div class="module-icon phishing-icon">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -390,6 +401,7 @@
             <strong style="color:var(--indigo)"><span id="thresholdVal">70</span>%</strong>
           </label>
           <input type="range" class="setting-range" id="riskThreshold" min="50" max="90" value="70" />
+          <small class="threshold-hint" id="thresholdHint">Cân bằng (khuyên dùng)</small>
         </div>
       </div>
 
@@ -450,6 +462,8 @@
       </footer>
     </section>
   </div>
+
+  <div id="toastBanner" class="toast-banner" role="status" aria-live="polite" hidden></div>
 
   <script src="../vendor/ort/ort.min.js"></script>
   <script src="popup.js"></script>
