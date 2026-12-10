@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "strategy": "risk_any_logistic_platt_v1",
+  "validation_status": "EXPLORATORY_NOT_FOR_PRODUCTION",
+  "validation_dataset": "controlled_phish360_hidf_dinov2_v1",
+  "target_definition": "page_label OR media_label",
+  "dataset_representative_of_live_web": false,
+  "calibration_sampling": "case_control",
+  "logistic_model": {
+    "intercept": -2.2470175855617516,
+    "coefficients": [
+      2.30309121590342,
+      1.8829255032351548
+    ]
+  },
+  "platt_calibrator": {
+    "intercept": 1.2887379862614983,
+    "slope": 1.6794945829688441
+  },
+  "threshold": 0.854710599316074,
+  "threshold_policy": {
+    "target_selection_fpr": 0.05
+  },
+  "test_metrics": {
+    "n": 150.0,
+    "threshold": 0.854710599316074,
+    "ROC_AUC": 0.9591165413533835,
+    "PR_AUC": 0.9848019493782747,
+    "Brier": 0.07532505464287938,
+    "accuracy": 0.68,
+    "balanced_accuracy": 0.7770206766917294,
+    "specificity": 0.9736842105263158,
+    "NPV": 0.44047619047619047,
+    "MCC": 0.4854353291060131,
+    "ECE_10": 0.09479812271010576,
+    "precision": 0.9848484848484849,
+    "recall": 0.5803571428571429,
+    "F1": 0.7303370786516854,
+    "FPR": 0.02631578947368421,
+    "FPR_upper_95": 0.11885412270056077,
+    "TN": 37.0,
+    "FP": 1.0,
+    "FN": 47.0,
+    "TP": 65.0
+  },
+  "promotion_gates": {
+    "requested": false,
+    "passed": false
+  },
+  "note": "Risk-any exploratory output only. Page and image sources were paired independently; these metrics do not validate strict Deepfake-Phishing relation or live-web risk calibration."
+}

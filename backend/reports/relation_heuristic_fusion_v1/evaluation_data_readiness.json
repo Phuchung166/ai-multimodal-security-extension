@@ -1,0 +1,5 @@
+{
+  "evaluation_status": "NOT_RUN_NO_PAIRED_ANNOTATIONS",
+  "manifest_path": "backend\\data\\fusion_relation_annotations.csv",
+  "reason": "Chưa có manifest trang–media đã adjudicate."
+}

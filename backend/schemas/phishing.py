@@ -5,7 +5,7 @@ import json
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing import Optional
 from schemas.model import ModelPrediction, PipelineStatus, ScoreType
-from schemas.explanations import ExplanationBundle, FusionExplanation, CombinedIndicator, OverallAssessment
+from schemas.explanations import ExplanationBundle
 
 
 # ── Request ─────────────────────────────────────────────────
@@ -158,22 +158,6 @@ class FusionRequest(BaseModel):
 class FusionResponse(BaseModel):
     success: bool
     status: PipelineStatus = PipelineStatus.COMPLETED
-    assessment_status: str = "UNAVAILABLE"
-    fusion_score_available: bool = False
-    fusion_strategy: str = "disabled"
-    fusion_validation_status: str = "NOT_CONFIGURED"
-    fusion_validation_dataset: Optional[str] = None
-    fusion_calibration_method: Optional[str] = None
-    score_type: Optional[ScoreType] = None
-    combined_score: Optional[float] = Field(default=None, ge=0, le=100)
-    deepfake_score: Optional[float] = Field(default=None, ge=0, le=100)
-    phishing_score: Optional[float] = Field(default=None, ge=0, le=100)
-    risk_level: Optional[str] = None  # absent unless both valid model outputs are fused
-    overall_assessment: Optional[OverallAssessment] = None
-    combined_indicators: list[CombinedIndicator] = Field(default_factory=list)
-    missing_branches: list[str] = Field(default_factory=list)
-    recommendations: list[str] = Field(default_factory=list)
-    explanation: FusionExplanation = Field(default_factory=FusionExplanation)
     recommendation: str
     deepfake: dict = Field(default_factory=dict)
     phishing: dict = Field(default_factory=dict)
@@ -181,17 +165,3 @@ class FusionResponse(BaseModel):
     media_relation: dict = Field(default_factory=dict)
     multimodal_fusion: dict = Field(default_factory=dict)
     processing_time_ms: Optional[float] = None
-
-    @model_validator(mode="after")
-    def enforce_validation_gated_fusion_score(self):
-        calibrated_types = (ScoreType.CALIBRATED_RISK_SCORE, ScoreType.CALIBRATED_PROBABILITY)
-        if self.fusion_score_available:
-            if (self.status != PipelineStatus.COMPLETED or self.fusion_validation_status != "VALIDATED"
-                    or self.score_type not in calibrated_types or self.combined_score is None
-                    or not self.fusion_validation_dataset or not self.fusion_calibration_method
-                    or self.overall_assessment is None or not self.overall_assessment.calibrated):
-                raise ValueError("A fusion score requires completed branches and explicit validated calibration metadata.")
-        elif any((self.combined_score is not None, self.risk_level is not None, self.score_type is not None,
-                  self.overall_assessment is not None and self.overall_assessment.score is not None)):
-            raise ValueError("An unavailable fusion score must not include a combined score or risk level.")
-        return self

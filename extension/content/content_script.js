@@ -4,20 +4,17 @@
  * Chạy trong context của trang web (isolated world)
  */
 
-function extractMediaLabel(el) {
-  if (!el) return '';
-  const candidates = [
-    el.getAttribute?.('alt'),
-    el.getAttribute?.('aria-label'),
-    el.getAttribute?.('title'),
-    el.dataset?.title,
-    el.closest?.('figure')?.querySelector?.('figcaption')?.innerText,
-  ];
-  for (const raw of candidates) {
-    const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
-    if (cleaned && !/^(?:https?:)?\/\//i.test(cleaned)) return cleaned.slice(0, 120);
-  }
-  return '';
+const GENERIC_ALT_LABELS = new Set([
+  'img', 'image', 'photo', 'picture', 'pic', 'avatar', 'icon',
+  'logo', 'banner', 'thumb', 'thumbnail', 'untitled', 'none',
+  'ảnh', 'hình', 'hình ảnh', 'biểu tượng',
+]);
+
+function isMeaningfulAltText(text) {
+  const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
+  const compact = cleaned.replace(/[\W_]+/g, '');
+  if (compact.length < 3) return false;
+  return !GENERIC_ALT_LABELS.has(cleaned.toLowerCase());
 }
 
 // ── Thu thập Media Items ────────────────────────────────
@@ -39,13 +36,34 @@ function collectMediaItems() {
       if (seenImages.has(imageUrl)) return;
       seenImages.add(imageUrl);
       const figure = img.closest('figure');
-      const container = img.closest('figure, article, li, [role="listitem"]') || img.parentElement;
-      const caption = figure?.querySelector('figcaption')?.textContent || '';
-      const nearby = container?.querySelector('h1, h2, h3, p')?.textContent || '';
-      const action = img.closest('a, button') || container?.querySelector('a[href], button, form button');
-      const contextText = [caption, img.alt, img.title, nearby]
-        .map(value => (value || '').trim())
-        .find(Boolean) || '';
+      const rawSemantic = img.closest('figure, li, [role="listitem"], form, [role="dialog"]');
+      const semanticContainer = rawSemantic && !rawSemantic.closest('nav') ? rawSemantic : null;
+      const container = semanticContainer || img.parentElement;
+      const caption = figure?.querySelector('figcaption')?.textContent?.trim() || '';
+      const rawAlt = (img.alt || '').trim();
+      const altText = isMeaningfulAltText(rawAlt) ? rawAlt : '';
+      const nearby = container?.querySelector('h1, h2, h3, p')?.textContent?.trim() || '';
+      const contextSource = caption ? 'FIGCAPTION' : altText ? 'ALT' : nearby ? 'NEARBY_TEXT' : 'NONE';
+      const directAction = img.closest('a, button, input[type="submit"], [role="button"]');
+      const actionSelector = 'a[href], button, input[type="submit"], [role="button"]';
+      const actionCandidates = [
+        ...(directAction ? [directAction] : []),
+        ...(container ? Array.from(container.querySelectorAll(actionSelector)).slice(0, 6) : []),
+      ];
+      const actionText = [...new Set(actionCandidates.map(action =>
+        (action.textContent || action.getAttribute('aria-label') || action.value || action.title || '').trim()
+      ).filter(Boolean))].join(' | ').slice(0, 400);
+      const action = directAction || actionCandidates[0] || null;
+      const domRelation = directAction
+        ? 'DIRECT_IMAGE_ACTION'
+        : semanticContainer && action && semanticContainer.contains(action)
+          ? 'SAME_SEMANTIC_CONTAINER'
+          : container && action && container !== document.body && container.contains(action)
+            ? 'SAME_PARENT'
+            : 'NONE';
+      const containerTag = semanticContainer
+        ? (semanticContainer.getAttribute('role') || semanticContainer.tagName.toLowerCase())
+        : (img.parentElement?.tagName.toLowerCase() || 'none');
       media.push({
         id: `img_${i}`,
         src: imageUrl,
@@ -53,12 +71,14 @@ function collectMediaItems() {
         type: 'image',
         width: img.naturalWidth || width,
         height: img.naturalHeight || height,
-        alt: extractMediaLabel(img),
-        context_text: contextText.slice(0, 240),
-        action_text: (action?.textContent || '').trim().slice(0, 120),
-        same_action_container: Boolean(action && (
-          img.closest('a, button') || (container && container !== document.body && container.contains(action))
-        )),
+        alt: img.alt || '',
+        context_text: (caption || altText || nearby).slice(0, 240),
+        context_source: contextSource,
+        action_text: actionText,
+        dom_relation: domRelation,
+        dom_container_type: containerTag,
+        direct_action_link: Boolean(directAction),
+        same_action_container: domRelation !== 'NONE',
         loaded: img.complete && img.naturalWidth > 0,
       });
     }
@@ -66,12 +86,13 @@ function collectMediaItems() {
 
   // Thu thập Videos
   document.querySelectorAll('video').forEach((vid, i) => {
+    const vidId = `vid_${i}`;
+    vid.dataset.aiwebVidId = vidId;
     const sources = Array.from(vid.querySelectorAll('source')).map(source => source.src).filter(Boolean);
     media.push({
-      id: `vid_${i}`,
-      src: vid.currentSrc || vid.src || sources[0] || '',
+      id: vidId,
+      src: vid.currentSrc || vid.src,
       thumbnail: vid.poster || '',
-      title: extractMediaLabel(vid),
       type: 'video',
       duration: Number.isFinite(vid.duration) ? vid.duration : null,
       sources,
@@ -85,7 +106,6 @@ function collectMediaItems() {
       media.push({
         id: `iframe_${i}`,
         src,
-        title: extractMediaLabel(frame),
         type: 'video_embed',
       });
     }
@@ -99,8 +119,12 @@ function collectMediaItems() {
 const videoScanSessions = new Map();
 
 function getVideoById(id) {
+  if (!id) return null;
+  const videos = Array.from(document.querySelectorAll('video'));
+  const tagged = videos.find(video => video.dataset?.aiwebVidId === id);
+  if (tagged) return tagged;
   const match = /^vid_(\d+)$/.exec(id || '');
-  return match ? document.querySelectorAll('video')[Number(match[1])] : null;
+  return match ? videos[Number(match[1])] || null : null;
 }
 
 function waitForSeek(video) {
@@ -148,7 +172,8 @@ async function seekVideoForCapture(id, timestamp, segmentStart, segmentEnd) {
       video.addEventListener('error', onError, { once: true });
     });
   }
-
+  // Seeking can be sampled from the decoded video frame; waiting for animation
+  // frames here would stall when the source tab is in the background.
   if (video.currentTime < segmentStart || video.currentTime > segmentEnd) {
     throw new Error('Không thể tua chính xác tới frame nằm trong đoạn đã chọn.');
   }
@@ -188,22 +213,17 @@ async function captureVideoFrameForAnalysis(id, timestamp, segmentStart, segment
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
   } catch (error) {
-    throw new Error('Trình duyệt chặn đọc frame video (có thể do CORS/DRM): ' + error.message);
+    throw new Error(`Trình duyệt chặn đọc frame trực tiếp từ video (có thể do CORS/DRM): ${error.message}`);
   }
-  if (!blob) throw new Error('Không mã hóa được frame video (có thể do CORS/DRM).');
+  if (!blob) throw new Error('Không mã hóa được frame video.');
   const dataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
     reader.onerror = () => reject(new Error('Không thể đọc frame video đã chụp.'));
     reader.readAsDataURL(blob);
   });
-  return {
-    ok: true,
-    data_url: dataUrl,
-    timestampSeconds: position.timestampSeconds,
-    width: canvas.width,
-    height: canvas.height,
-  };
+  return { ok: true, data_url: dataUrl, timestampSeconds: position.timestampSeconds,
+    width: canvas.width, height: canvas.height };
 }
 
 async function restoreVideoAfterCapture(id) {
@@ -225,7 +245,6 @@ function readVideoMetadata(id) {
   return {
     duration: Number.isFinite(video.duration) ? video.duration : null,
     thumbnail: video.poster || '',
-    title: extractMediaLabel(video),
     src: video.currentSrc || video.src || Array.from(video.querySelectorAll('source')).map(source => source.src).find(Boolean) || '',
     width: video.videoWidth,
     height: video.videoHeight,
@@ -271,12 +290,10 @@ function collectDomFeatures() {
         url.pathname = '/';
         url.search = '';
         url.hash = '';
-        return {
-          href: url.href.slice(0, 512), query_parameter_count: queryParameterCount,
+        return { href: url.href.slice(0, 512), query_parameter_count: queryParameterCount,
           path_length: pathLength, path_depth: pathDepth,
           text: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 120),
-          rel: (a.rel || '').slice(0, 80), target: (a.target || '').slice(0, 40)
-        };
+          rel: (a.rel || '').slice(0, 80), target: (a.target || '').slice(0, 40) };
       } catch { return null; }
     }).filter(Boolean),
     external_form_count: Array.from(document.querySelectorAll('form[action]')).filter(form => {
@@ -358,10 +375,10 @@ function publishChangedMedia() {
   clearTimeout(mediaObserverTimer);
   mediaObserverTimer = setTimeout(() => {
     const media = collectMediaItems();
-    const signature = JSON.stringify(media.map(({ id, src, type, width, height, duration, context_text, action_text, same_action_container }) => ({ id, src, type, width, height, duration, context_text, action_text, same_action_container })));
+    const signature = JSON.stringify(media.map(({ id, src, type, width, height, duration, context_text, context_source, action_text, dom_relation, dom_container_type, direct_action_link, same_action_container }) => ({ id, src, type, width, height, duration, context_text, context_source, action_text, dom_relation, dom_container_type, direct_action_link, same_action_container })));
     if (signature === lastPublishedMediaSignature) return;
     lastPublishedMediaSignature = signature;
-    chrome.runtime.sendMessage({ action: 'mediaItemsChanged', media }).catch(() => { });
+    chrome.runtime.sendMessage({ action: 'mediaItemsChanged', media }).catch(() => {});
   }, 700);
 }
 
@@ -387,7 +404,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.action === 'getMediaItems') {
     const media = collectMediaItems();
-    lastPublishedMediaSignature = JSON.stringify(media.map(({ id, src, type, width, height, duration, context_text, action_text, same_action_container }) => ({ id, src, type, width, height, duration, context_text, action_text, same_action_container })));
+    lastPublishedMediaSignature = JSON.stringify(media.map(({ id, src, type, width, height, duration, context_text, context_source, action_text, dom_relation, dom_container_type, direct_action_link, same_action_container }) => ({ id, src, type, width, height, duration, context_text, context_source, action_text, dom_relation, dom_container_type, direct_action_link, same_action_container })));
     sendResponse({ media });
   }
   if (msg.action === 'getVideoMetadata') {
@@ -425,121 +442,71 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     sendResponse({ dom: collectDomFeatures() });
   }
   if (msg.action === 'showWarningBanner') {
-    renderFloatingWarningBanner(msg.payload || {});
+    showPageWarningBanner(msg.payload || {});
     sendResponse({ ok: true });
   }
   if (msg.action === 'hideWarningBanner') {
-    removeFloatingWarningBanner();
+    hidePageWarningBanner();
     sendResponse({ ok: true });
   }
   return true;
 });
 
-const WARNING_BANNER_HOST_ID = 'ai-web-guard-banner-host';
+const WARNING_BANNER_ID = 'aiweb-warning-banner';
 
-function removeFloatingWarningBanner() {
-  document.getElementById(WARNING_BANNER_HOST_ID)?.remove();
+function hidePageWarningBanner() {
+  const existing = document.getElementById(WARNING_BANNER_ID);
+  if (existing) existing.remove();
 }
 
-function renderFloatingWarningBanner(payload = {}) {
-  removeFloatingWarningBanner();
-  const rootTarget = document.documentElement || document.body;
-  if (!rootTarget) return;
+function showPageWarningBanner(payload = {}) {
+  if (!document.body && !document.documentElement) return;
+  hidePageWarningBanner();
 
-  const host = document.createElement('div');
-  host.id = WARNING_BANNER_HOST_ID;
-  host.style.cssText = 'all:initial;position:fixed;top:16px;right:16px;z-index:2147483647;max-width:360px;width:calc(100vw - 32px);';
+  const level = payload.level === 'danger' ? 'danger' : 'warning';
+  const banner = document.createElement('aside');
+  banner.id = WARNING_BANNER_ID;
+  banner.setAttribute('role', 'alert');
+  banner.style.cssText = [
+    'position:fixed',
+    'top:14px',
+    'right:14px',
+    'max-width:410px',
+    'z-index:2147483647',
+    'padding:12px 14px',
+    'border-radius:10px',
+    'font-family:system-ui,-apple-system,Segoe UI,sans-serif',
+    'font-size:13px',
+    'line-height:1.45',
+    'color:#f8fafc',
+    `background:${level === 'danger' ? '#1f1018' : '#1f1810'}`,
+    `border:1.5px solid ${level === 'danger' ? '#f43f5e' : '#f59e0b'}`,
+    'box-shadow:0 12px 30px rgba(0,0,0,0.42)',
+  ].join(';');
 
-  const shadow = host.attachShadow({ mode: 'closed' });
-  const style = document.createElement('style');
-  style.textContent = `
-    .card {
-      font-family: Inter, "Segoe UI", system-ui, sans-serif;
-      background: #fff5f5;
-      color: #2f1417;
-      border: 1px solid #efb8be;
-      border-left: 4px solid #c33d4b;
-      border-radius: 12px;
-      padding: 12px 14px;
-      box-shadow: 0 14px 32px rgba(28, 12, 16, 0.22);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      line-height: 1.45;
-    }
-    .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
-    .badge {
-      display: inline-flex; align-items: center; justify-content: center;
-      width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
-      background: #c33d4b; color: #fff; font-size: 12px; font-weight: 800;
-    }
-    .title { font-size: 13px; font-weight: 700; color: #8c232f; }
-    .close-btn {
-      border: 1px solid #e6c0c5; background: #fff; color: #7a3a41;
-      border-radius: 7px; width: 24px; height: 24px; cursor: pointer;
-      font-size: 12px; line-height: 1; flex-shrink: 0;
-    }
-    .close-btn:hover { background: #fdebed; }
-    .meta { font-size: 11px; color: #6e353b; font-weight: 600; word-break: break-word; }
-    .summary { font-size: 12px; color: #3f1d21; margin: 0; }
-    .actions { display: flex; justify-content: flex-end; gap: 8px; }
-    .ack-btn {
-      border: none; background: #c33d4b; color: #fff;
-      border-radius: 8px; padding: 6px 12px; font-size: 11px; font-weight: 600;
-      cursor: pointer;
-    }
-    .ack-btn:hover { background: #a8323e; }
-  `;
+  const header = document.createElement('div');
+  header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;';
 
-  const card = document.createElement('div');
-  card.className = 'card';
-  card.setAttribute('role', 'alert');
-
-  const head = document.createElement('div');
-  head.className = 'head';
-
-  const titleWrap = document.createElement('div');
-  titleWrap.className = 'title-wrap';
-  const badge = document.createElement('span');
-  badge.className = 'badge';
-  badge.textContent = '!';
-  const title = document.createElement('span');
-  title.className = 'title';
-  title.textContent = payload.title || 'Cảnh báo rủi ro trang web';
-  titleWrap.append(badge, title);
+  const title = document.createElement('strong');
+  title.style.cssText = `font-size:13px;color:${level === 'danger' ? '#fda4af' : '#fcd34d'};`;
+  title.textContent = String(payload.title || 'Cảnh báo theo đồ thị bằng chứng DOM');
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
-  closeBtn.className = 'close-btn';
-  closeBtn.setAttribute('aria-label', 'Đóng cảnh báo');
-  closeBtn.textContent = '✕';
-  closeBtn.addEventListener('click', removeFloatingWarningBanner);
-  head.append(titleWrap, closeBtn);
+  closeBtn.textContent = 'Đóng';
+  closeBtn.style.cssText = 'background:transparent;border:1px solid rgba(255,255,255,0.28);color:#e2e8f0;border-radius:6px;padding:2px 8px;font-size:11px;cursor:pointer;';
+  closeBtn.addEventListener('click', hidePageWarningBanner);
+
+  header.append(title, closeBtn);
 
   const meta = document.createElement('div');
-  meta.className = 'meta';
-  const parts = [];
-  if (payload.domain) parts.push(`Tên miền: ${payload.domain}`);
-  if (payload.scoreText) parts.push(`Điểm rủi ro: ${payload.scoreText}`);
-  meta.textContent = parts.join(' · ');
+  meta.style.cssText = 'font-size:11.5px;color:#cbd5e1;margin-bottom:4px;font-weight:600;';
+  meta.textContent = [payload.domain, payload.scoreText].filter(Boolean).join(' · ');
 
-  const summary = document.createElement('p');
-  summary.className = 'summary';
-  summary.textContent = payload.summary || 'Trang web này có dấu hiệu rủi ro cao. Hãy kiểm tra kỹ trước khi nhập thông tin nhạy cảm.';
+  const summary = document.createElement('div');
+  summary.style.cssText = 'font-size:12px;color:#e2e8f0;';
+  summary.textContent = String(payload.summary || 'Phát hiện tín hiệu rủi ro cần kiểm tra trước khi đăng nhập hoặc giao dịch.');
 
-  const actions = document.createElement('div');
-  actions.className = 'actions';
-  const ackBtn = document.createElement('button');
-  ackBtn.type = 'button';
-  ackBtn.className = 'ack-btn';
-  ackBtn.textContent = 'Đã hiểu';
-  ackBtn.addEventListener('click', removeFloatingWarningBanner);
-  actions.appendChild(ackBtn);
-
-  card.append(head);
-  if (parts.length) card.append(meta);
-  card.append(summary, actions);
-  shadow.append(style, card);
-  rootTarget.appendChild(host);
+  banner.append(header, meta, summary);
+  (document.body || document.documentElement).appendChild(banner);
 }

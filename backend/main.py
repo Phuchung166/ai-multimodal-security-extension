@@ -114,10 +114,6 @@ async def health():
     deepfake_info = get_deepfake_adapter().get_model_info()
     phishing_info = get_phishing_adapter().get_model_info()
     model_loaded = deepfake_info.loaded
-    weights_found = (
-        model_loaded if settings.deepfake_models
-        else bool(model_path and model_path.is_file())
-    )
     detector_names = get_configured_deepfake_detector_names()
     default_detector = settings.deepfake_default_detector
     if default_detector not in detector_names:
@@ -135,7 +131,7 @@ async def health():
             "default_detector": default_detector,
             "loaded": model_loaded,
             "version": deepfake_info.version,
-            "weights_found": weights_found,
+            "weights_found": model_loaded,
             "artifact_path": str(model_path) if model_path and not settings.deepfake_models else None,
         },
         "modules": {

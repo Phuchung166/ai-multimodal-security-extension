@@ -22,8 +22,8 @@ DEFAULT_RULE_POINTS = {
 }
 
 _DISCLAIMER = (
-    "Đây là mức cảnh báo sơ bộ dựa trên các dấu hiệu quy tắc, không phải dự đoán của mô hình AI "
-    "hay xác suất lừa đảo; điểm thấp không đồng nghĩa trang web chắc chắn an toàn."
+    "Heuristic-only, provisional rule score. It is not an AI model prediction, "
+    "not a calibrated probability, and a low score does not establish that a site is safe."
 )
 
 
@@ -48,13 +48,13 @@ def score_phishing_rules(features: dict, settings) -> tuple[list[PhishingRiskInd
 
     if public_feed.get("match"):
         indicators.append(_indicator(
-            "PUBLIC_FEED_EXACT_URL", "known_phishing_url", "URL khớp danh sách lừa đảo công khai",
-            "URL khớp chính xác theo tên miền, đường dẫn và tham số với một mục trong OpenPhish Community Feed còn hạn.",
+            "PUBLIC_FEED_EXACT_URL", "known_phishing_url", "URL khớp feed phishing công khai",
+            "URL khớp chính xác theo hostname, đường dẫn và truy vấn với một mục trong OpenPhish Community Feed còn hạn.",
             "OPENPHISH_COMMUNITY", [
-                "Đối chiếu chính xác tên miền/đường dẫn/tham số; bỏ qua giao thức và fragment, không suy đoán theo tên miền gần giống.",
-                f"Dữ liệu đối chiếu cập nhật lúc {feed_updated_at or 'không rõ'} UTC.",
+                "Đối chiếu chính xác hostname/đường dẫn/tham số; bỏ qua scheme và fragment, không khớp gần đúng theo tên miền.",
+                f"Feed cập nhật lúc {feed_updated_at or 'không rõ'} UTC.",
             ], points["public_url_feed_match"],
-            "Không nhập mật khẩu, mã OTP hoặc thông tin thanh toán. Hãy mở trang chính thức bằng dấu trang đã lưu.",
+            "Không nhập mật khẩu, OTP hoặc thông tin thanh toán. Mở trang chính thức bằng dấu trang hoặc địa chỉ đã biết.",
             "critical",
         ))
 
@@ -62,82 +62,82 @@ def score_phishing_rules(features: dict, settings) -> tuple[list[PhishingRiskInd
     url_points = 0
     if url["url_length"] >= 180:
         url_points += points["url_very_long"]
-        url_evidence.append(f"Địa chỉ web rất dài: {url['url_length']} ký tự (ngưỡng ≥ 180).")
+        url_evidence.append(f"URL length is {url['url_length']} characters (180+ rule threshold).")
     elif url["url_length"] >= 100:
         url_points += points["url_long"]
-        url_evidence.append(f"Địa chỉ web dài {url['url_length']} ký tự (ngưỡng ≥ 100).")
+        url_evidence.append(f"URL length is {url['url_length']} characters (100+ rule threshold).")
     if url["domain_length"] >= 50:
         url_points += points["long_domain"]
-        url_evidence.append(f"Tên miền dài {url['domain_length']} ký tự (ngưỡng ≥ 50).")
+        url_evidence.append(f"Hostname length is {url['domain_length']} characters (50+ rule threshold).")
     if url["domain_length"] >= 12 and url["digit_ratio"] >= 0.35:
         url_points += points["high_digit_ratio"]
-        url_evidence.append(f"Tỷ lệ chữ số trong tên miền cao: {url['digit_ratio']:.1%} (ngưỡng ≥ 35%).")
+        url_evidence.append(f"Hostname digit ratio is {url['digit_ratio']:.1%} (35%+ rule threshold).")
     if url["hyphen_count"] >= 4:
         url_points += points["many_hyphens"]
-        url_evidence.append(f"Địa chỉ chứa nhiều dấu gạch nối: {url['hyphen_count']} dấu (ngưỡng ≥ 4).")
+        url_evidence.append(f"URL contains {url['hyphen_count']} hyphens (4+ rule threshold).")
     if url["special_character_count"] >= 3:
         url_points += points["special_characters"]
-        url_evidence.append(f"Địa chỉ chứa {url['special_character_count']} ký tự đặc biệt bất thường (ngưỡng ≥ 3).")
+        url_evidence.append(f"URL contains {url['special_character_count']} unusual characters (3+ rule threshold).")
     if url["query_parameter_count"] >= 8:
         url_points += points["many_query_parameters"]
-        url_evidence.append(f"Địa chỉ có nhiều tham số truy vấn: {url['query_parameter_count']} tham số (ngưỡng ≥ 8).")
+        url_evidence.append(f"URL shape contains {url['query_parameter_count']} query parameters (8+ rule threshold).")
     if url["is_ip_address"]:
         url_points += points["ip_address"]
-        url_evidence.append("Trang dùng trực tiếp địa chỉ IP thay vì tên miền thông thường.")
+        url_evidence.append("The hostname is an IP address rather than a registered domain.")
     if url["has_at_symbol"] or url["has_url_credentials"]:
         url_points += points["at_symbol"]
-        url_evidence.append("Địa chỉ có chứa ký tự '@' hoặc thông tin đăng nhập nhúng trong URL.")
+        url_evidence.append("The URL authority contained an @ marker or user-info field.")
     if url["subdomain_count"] >= 3:
         url_points += points["many_subdomains"]
-        url_evidence.append(f"Tên miền có {url['subdomain_count']} cấp tên miền phụ.")
+        url_evidence.append(f"Hostname contains {url['subdomain_count']} subdomains.")
     if url["is_shortener"]:
         url_points += points["shortener"]
-        url_evidence.append("Tên miền thuộc dịch vụ rút gọn liên kết, có thể che giấu đích đến thật.")
+        url_evidence.append("The registered domain matches a known URL-shortener reference.")
     if not url["has_https"]:
         url_points += points["http_only"]
-        url_evidence.append("Trang dùng giao thức HTTP chưa mã hóa thay vì HTTPS.")
+        url_evidence.append("The submitted page uses HTTP rather than HTTPS.")
     if url["has_unicode_or_punycode"]:
         url_points += points["unicode_domain"]
-        url_evidence.append("Tên miền chứa ký tự Unicode hoặc mã hóa Punycode (cần kiểm tra ký tự giả mạo).")
+        url_evidence.append("The hostname contains Unicode or punycode labels.")
     url_points = min(15, url_points)
     if url_evidence:
         indicators.append(_indicator(
-            "URL_STRUCTURE", "url_structure", "Cấu trúc địa chỉ web cần lưu ý",
-            "Địa chỉ web có một số đặc điểm cấu trúc thường gặp ở liên kết đáng ngờ (cũng có thể xuất hiện ở trang hợp lệ).",
+            "URL_STRUCTURE", "url_structure", "URL structure needs review",
+            "One or more URL structure rules matched. These characteristics can also occur on legitimate sites.",
             "URL", url_evidence, url_points,
-            "Kiểm tra kỹ tên miền chính xác và ưu tiên tự gõ hoặc mở trang từ dấu trang chính thức.",
+            "Check the hostname carefully and open the organization’s known official site directly.",
             "high" if url_points >= 18 else "low",
         ))
 
     brand = url["brand_match"]
     match_type = brand.get("match_type")
     if match_type:
-        brand_name = brand.get("brand") or "một thương hiệu quen thuộc"
+        brand_name = brand.get("brand") or "a referenced brand"
         rule_key = {"typosquatting": "typosquatting", "homograph": "homograph",
                     "brand_in_subdomain": "brand_in_subdomain",
                     "brand_in_domain_label": "brand_in_domain_label"}[match_type]
         descriptions = {
-            "typosquatting": "Tên miền rất giống tên miền thương hiệu chính thức (sai lệch một vài ký tự).",
-            "homograph": "Tên miền dùng ký tự Unicode/Punycode dễ gây nhầm lẫn về mặt thị giác với tên thương hiệu.",
-            "brand_in_subdomain": "Tên thương hiệu xuất hiện ở phần tên miền phụ trong khi tên miền gốc lại thuộc bên khác.",
-            "brand_in_domain_label": "Tên miền gốc chứa tên thương hiệu kèm thêm các ký tự khác.",
+            "typosquatting": "The registrable domain is a close edit-distance match to a local brand-domain reference.",
+            "homograph": "The hostname contains a Unicode confusable or punycode form matching a referenced brand label.",
+            "brand_in_subdomain": "A referenced brand label appears in a subdomain while the registrable domain differs.",
+            "brand_in_domain_label": "The registrable domain contains a referenced brand label plus additional characters.",
         }
         indicators.append(_indicator(
-            "BRAND_" + match_type.upper(), "brand_impersonation", "Nghi vấn mạo danh tên miền thương hiệu",
-            descriptions[match_type], "URL", [f"Thương hiệu đối chiếu: {brand_name}.", f"Kiểu trùng khớp: {match_type}."],
-            points[rule_key], "Hãy truy cập qua tên miền chính thức đã xác minh của thương hiệu; không nhập mật khẩu tại đây.", "high",
+            "BRAND_" + match_type.upper(), "brand_impersonation", "Possible brand-domain impersonation",
+            descriptions[match_type], "URL", [f"Reference label: {brand_name}.", f"Match type: {match_type}."],
+            points[rule_key], "Navigate using the brand’s verified domain or a saved bookmark; do not enter credentials here.", "high",
         ))
 
     categories = content["keyword_categories"]
     content_evidence = []
     content_points = 0
     keyword_rules = (
-        ("login", "keyword_login", "Từ ngữ đăng nhập", 5),
-        ("account_verification", "keyword_verification", "Yêu cầu xác minh tài khoản", 7),
-        ("otp", "keyword_otp", "Yêu cầu mã OTP / xác thực", 12),
-        ("banking_payment", "keyword_banking_payment", "Nội dung ngân hàng / thanh toán", 6),
-        ("urgency_threat", "keyword_urgency", "Ngôn từ khẩn cấp / đe dọa", 7),
-        ("prize_reward", "keyword_prize", "Thông báo trúng thưởng / quà tặng", 8),
+        ("login", "keyword_login", "Login wording", 5),
+        ("account_verification", "keyword_verification", "Account verification wording", 7),
+        ("otp", "keyword_otp", "OTP or verification-code wording", 12),
+        ("banking_payment", "keyword_banking_payment", "Banking or payment wording", 6),
+        ("urgency_threat", "keyword_urgency", "Urgency or account-threat wording", 7),
+        ("prize_reward", "keyword_prize", "Prize or reward wording", 8),
     )
     for category, rule_key, label, default_points in keyword_rules:
         matches = categories.get(category, {}).get("matches", [])
@@ -147,10 +147,10 @@ def score_phishing_rules(features: dict, settings) -> tuple[list[PhishingRiskInd
     content_points = min(12, content_points)
     if content_evidence:
         indicators.append(_indicator(
-            "CONTENT_LURE", "content_lure", "Nội dung có từ ngữ nhạy cảm hoặc thúc giục",
-            "Trang chứa các cụm từ thường xuất hiện trong thông báo đăng nhập, xác minh hoặc thúc giục hành động.",
+            "CONTENT_LURE", "content_lure", "Potentially sensitive request wording",
+            "Matched visible-text terms can occur in legitimate instructions; this rule only records their presence.",
             "CONTENT", content_evidence, content_points,
-            "Xác nhận lại yêu cầu qua kênh chính thức trước khi cung cấp mã OTP hoặc thông tin thanh toán.",
+            "Verify requests through a known official channel, especially before sharing an OTP or payment details.",
             "high" if content_points >= 18 else "low",
         ))
 
@@ -162,32 +162,32 @@ def score_phishing_rules(features: dict, settings) -> tuple[list[PhishingRiskInd
     form_evidence = []
     if external_password_forms:
         form_points = points["external_password_form"]
-        form_evidence.append(f"Có {external_password_forms} biểu mẫu mật khẩu gửi dữ liệu sang tên miền khác.")
+        form_evidence.append(f"{external_password_forms} password form(s) have a cross-domain action.")
     elif external_sensitive_forms:
         form_points = points["external_sensitive_form"]
-        form_evidence.append(f"Có {external_sensitive_forms} biểu mẫu (email/SĐT/thẻ) gửi dữ liệu sang tên miền khác.")
+        form_evidence.append(f"{external_sensitive_forms} form(s) with email, telephone or payment-type fields have a cross-domain action.")
     elif external_forms:
         form_points = points["external_form"]
-        form_evidence.append(f"Có {external_forms} biểu mẫu gửi dữ liệu tới một tên miền khác với trang hiện tại.")
+        form_evidence.append(f"{external_forms} form action(s) point to a different hostname.")
     elif password_forms:
         form_points = points["password_form"]
-        form_evidence.append(f"Trang có {password_forms} biểu mẫu nhập mật khẩu (gửi về cùng tên miền).")
+        form_evidence.append(f"{password_forms} password form(s) observed; the form action was not shown to be cross-domain.")
     if form_evidence:
         indicators.append(_indicator(
-            "FORM_COLLECTION", "credential_collection", "Biểu mẫu thu thập thông tin đăng nhập",
-            "Chỉ kiểm tra cấu trúc và đích gửi của biểu mẫu; tiện ích không đọc dữ liệu bạn gõ vào.",
+            "FORM_COLLECTION", "credential_collection", "Credential form metadata",
+            "The browser supplied form-type and action-host metadata only; no entered values were read.",
             "BEHAVIOR", form_evidence, form_points,
-            "Chỉ nhập mật khẩu hoặc thông tin nhạy cảm trên đúng tên miền chính thức của dịch vụ.", "high" if form_points >= 20 else "low",
+            "Only enter credentials on the organization’s verified domain.", "high" if form_points >= 20 else "low",
         ))
 
     refresh_count = int(behavior.get("meta_refresh_count", 0))
     refresh_targets = behavior.get("meta_refresh_target_domains", [])
     if refresh_count and any(target != features["url_features"]["registered_domain"] for target in refresh_targets):
         indicators.append(_indicator(
-            "CROSS_DOMAIN_REFRESH", "redirect_behavior", "Khai báo chuyển hướng sang tên miền khác",
-            "Trang có thẻ meta-refresh trỏ sang tên miền khác (máy chủ không tự động truy cập đích chuyển hướng).",
-            "BEHAVIOR", [f"Số thẻ chuyển hướng: {refresh_count}.", f"Tên miền đích: {', '.join(refresh_targets[:4])}."],
-            points["cross_domain_refresh"], "Kiểm tra kỹ tên miền đích trước khi tiếp tục thao tác.", "high",
+            "CROSS_DOMAIN_REFRESH", "redirect_behavior", "Cross-domain meta refresh observed",
+            "The page declared a meta-refresh destination on a different registrable domain. No redirect was followed by the backend.",
+            "BEHAVIOR", [f"Observed meta-refresh count: {refresh_count}.", f"Destination domains: {', '.join(refresh_targets[:4])}."],
+            points["cross_domain_refresh"], "Inspect the destination domain before continuing.", "high",
         ))
 
     brand_mentions = set(behavior.get("brand_mentions", []))
@@ -197,10 +197,10 @@ def score_phishing_rules(features: dict, settings) -> tuple[list[PhishingRiskInd
         current = features["url_features"]["registered_domain"]
         if canonical and current != canonical:
             indicators.append(_indicator(
-                "BRAND_FORM_MISMATCH", "brand_content_mismatch", "Nhắc tới thương hiệu nhưng thu thập dữ liệu trên tên miền lạ",
-                "Nội dung trang nhắc tới một thương hiệu quen thuộc trong khi có biểu mẫu thu thập dữ liệu trên tên miền khác.",
-                "CONTENT+BEHAVIOR", [f"Thương hiệu được nhắc: {mention}.", f"Tên miền hiện tại: {current}."],
-                points["brand_form_mismatch"], "Kiểm tra lại qua trang web chính thức của thương hiệu trước khi gửi thông tin.", "high",
+                "BRAND_FORM_MISMATCH", "brand_content_mismatch", "Brand mention on a different domain",
+                "Visible text mentions a referenced brand while form metadata indicates a credential or data-collection form.",
+                "CONTENT+BEHAVIOR", [f"Brand reference: {mention}.", f"Page registrable domain: {current}."],
+                points["brand_form_mismatch"], "Confirm the page through the brand’s official website before submitting information.", "high",
             ))
 
     total = min(100, sum(item.points for item in indicators))
@@ -210,12 +210,12 @@ def score_phishing_rules(features: dict, settings) -> tuple[list[PhishingRiskInd
     risk_level = "CRITICAL" if total >= critical else "HIGH" if total >= high else "MEDIUM" if total >= medium else "LOW"
     recommendations = list(dict.fromkeys(item.recommendation for item in indicators))
     if not recommendations:
-        recommendations = ["Chưa phát hiện dấu hiệu vi phạm quy tắc cơ bản từ dữ liệu thu thập được. Vẫn nên giữ thói quen kiểm tra kỹ tên miền trước khi đăng nhập."]
+        recommendations = ["No configured rule matched the available metadata. This is not a safety verdict; continue using normal caution."]
     assessment = HeuristicAssessment(
         status="HEURISTIC_ONLY", score=total, risk_level=risk_level, is_probability=False,
         provisional=True,
-        method="Tổng hợp nhóm dấu hiệu quy tắc (giảm trọng số tín hiệu yếu) và đối chiếu chính xác feed OpenPhish cục bộ",
-        calculation="min(100, tổng điểm các nhóm dấu hiệu; cấu trúc URL tối đa 15 điểm, từ khóa nội dung tối đa 12 điểm, khớp feed công khai nhận 100 điểm)",
+        method="Rule groups with reduced weight for weak signals and exact matching against a fresh local public URL feed",
+        calculation="min(100, sum of indicator groups; URL structure is capped at 15, text keywords at 12, and an exact feed match receives 100)",
         thresholds={"medium": medium, "high": high, "critical": critical},
         disclaimer=_DISCLAIMER, recommendations=recommendations,
         public_url_feed_status=feed_status,

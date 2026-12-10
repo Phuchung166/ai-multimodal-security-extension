@@ -26,23 +26,20 @@ class Settings(BaseSettings):
     model_weights_dir: Path = Path("./models/weights")
     active_model: str = "dinov2_frequency"
     deepfake_default_detector: str | None = None
-    # Selected by Youden J on the validation split for the bundled DINOv2 checkpoint.
-    deepfake_threshold: float = 0.9680013656616211
+    deepfake_threshold: float = 0.5
     deepfake_model_dir: Path = Path(__file__).resolve().parent.parent / "moduleDeepfake"
     phishing_model_dir: Path = Path(__file__).resolve().parent.parent / "modulePhishing"
     deepfake_model_version: str = "dinov2-vit-b14-frequency-hidf-gravex-segdeep-seed42"
     phishing_model_version: str = "phishing-unconfigured"
     deepfake_adapter: str = "services.model_adapters.dinov2:Dinov2Adapter"
     phishing_adapter: str = "services.model_adapters.phishing:PhishingAdapter"
+    phishing_classifier: str | None = None
+    phishing_dual_tfidf: bool = True
     # Optional per-branch model lists. When present, each configured adapter is
     # run and reported separately; a mean score remains explicitly uncalibrated.
     deepfake_models: list[dict[str, Any]] = Field(default_factory=list)
     phishing_models: list[dict[str, Any]] = Field(default_factory=list)
     mock_adapters: bool = False
-    # A fusion strategy is opt-in and must return validation/calibration metadata.
-    # Leave disabled until a strategy has been validated against held-out data.
-    fusion_strategy: str = "disabled"
-    siglip2_model_dir: Path = Path(__file__).resolve().parent / "models" / "siglip2_base_patch16_224"
     dinov2_checkpoint_path: Path = (
         Path(__file__).resolve().parent.parent / "moduleDeepfake" / "weights" / "dinov2_frequency_selected.keras"
     )
@@ -110,15 +107,6 @@ class Settings(BaseSettings):
             )
             self.dinov2_checkpoint_path = next(
                 (candidate.resolve() for candidate in candidates if candidate.is_file()),
-                candidates[1].resolve(),
-            )
-        if not self.siglip2_model_dir.is_absolute():
-            candidates = (
-                Path.cwd() / self.siglip2_model_dir,
-                Path(__file__).resolve().parent / self.siglip2_model_dir,
-            )
-            self.siglip2_model_dir = next(
-                (candidate.resolve() for candidate in candidates if candidate.is_dir()),
                 candidates[1].resolve(),
             )
         return self

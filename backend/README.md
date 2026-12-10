@@ -2,10 +2,10 @@
 
 FastAPI cung cấp API cho hai adapter đã cấu hình trong repository:
 
-- Deepfake: mặc định dùng adapter DINOv2 ViT-B/14 + block-DCT với checkpoint Keras tại ../moduleDeepfake/weights/dinov2_frequency_selected.keras. Đặt checkpoint và sidecar .json theo đường dẫn DINOV2_CHECKPOINT_PATH; mã SHA-256 trong sidecar được kiểm tra khi nạp. Ngưỡng mặc định 0.9680013656616211 được chọn bằng Youden J trên validation của checkpoint; DEEPFAKE_THRESHOLD có thể ghi đè và giá trị hiệu lực được trả trong metadata. Điểm sigmoid vẫn là MODEL_SCORE_UNCALIBRATED. Trọng số không nằm trong Git. Có thể chọn model đã khai báo trong /health từ phần Cài đặt của extension.
-  Để khôi phục checkpoint từ output Kaggle, chạy `python ../moduleDeepfake/extract_dinov2_checkpoint.py --archive <output.zip>` từ thư mục backend; script xác minh SHA-256 và sinh sidecar provenance.
+- Deepfake: mặc định dùng DINOv2 ViT-B/14 + block-DCT, nạp checkpoint Keras tại `../moduleDeepfake/weights/dinov2_frequency_selected.keras` qua KerasHub; RetinaFace tạo crop và Grad-CAM dùng feature map DCT-8 12 × 12. Model Xception + block-DCT DeepFakeFusion-399K và đường ONNX vẫn được giữ để đối chiếu; xem [hướng dẫn model](../moduleDeepfake/MODEL_ADAPTER_GUIDE.md).
 - Ảnh có nhiều mặt: RetinaFace chấm riêng tối đa 10 khuôn mặt có hộp phát hiện lớn nhất; điểm ảnh là điểm cao nhất trong số mặt đã chấm. API trả bbox, điểm, nhãn và heatmap theo từng mặt nếu Grad-CAM khả dụng. Nếu có hơn 10 mặt, các mặt nhỏ hơn có thể bị bỏ qua; ảnh đám đông chưa được đánh giá.
-- Phishing: model chính `tfidf_full_vn_6x.joblib` cùng URL fallback `tfidf_url.joblib`, được chọn/calibrate trong `../modulePhishing/bundle/runtime.json`.
+- ResNet18 được chạy dưới dạng ONNX Runtime. Checkpoint `.pth` chỉ cần PyTorch trong bước xuất một lần; adapter xác thực hai logits và chạy CPU. Thứ tự lớp mặc định là `ai_images=0`, `real_images=1`; đổi `fake_class_index` nếu notebook ghi thứ tự khác. Đặt `crop_faces=true` nếu notebook huấn luyện trên từng face crop.
+- Phishing: `tfidf_full` và URL fallback từ `../modulePhishing/bundle/`.
 - Heuristic Phishing đối chiếu chính xác URL với snapshot OpenPhish Community ở `../modulePhishing/data/openphish_community.txt`. Tải/cập nhật snapshot bằng `python scripts/update_phishing_feed.py` từ thư mục `backend`. File snapshot bị `.gitignore` loại khỏi Git; feed quá 36 giờ không được dùng. Đối chiếu cục bộ không truy cập URL đang quét. Một số giá trị query nhạy cảm bị lọc trước khi gửi API, nên feed entry phụ thuộc vào giá trị bị lọc có thể không khớp.
 
 ## Khởi chạy
@@ -19,7 +19,20 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
 ```
 
-Lệnh Uvicorn ở trên chỉ lắng nghe loopback; tài liệu API ở `http://localhost:8000/docs`, trạng thái adapter ở `http://localhost:8000/health`. Nếu chạy `python main.py`, đặt `HOST=127.0.0.1` để chỉ mở trên máy cục bộ. `backend/.env.example` để `ALLOWED_ORIGINS=*` cho môi trường phát triển extension unpacked; cấu hình origin cụ thể trước khi triển khai. Không bind `0.0.0.0` hoặc để CORS mở trên mạng không tin cậy nếu chưa có xác thực và giới hạn truy cập.
+Để xuất checkpoint `.pth` sang ONNX, cài dependency xuất model trong thư mục `backend`:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-export-pth.txt
+.\.venv\Scripts\python.exe scripts\export_resnet18_pth.py --checkpoint C:\Users\tranv\Downloads\best_model.pth --output C:\Users\tranv\Downloads\best_model_resnet18.onnx
+```
+
+Script kiểm tra logits PyTorch/ONNX khớp trước khi ghi file đích. Trong `.env`,
+khai báo `DEEPFAKE_MODELS` gồm các detector muốn chọn, trỏ `onnx_path` tới file
+đã xuất và đặt `DEEPFAKE_DEFAULT_DETECTOR`. Không cần đưa checkpoint hay ONNX vào
+Git. Extension chọn model tại
+**Cài đặt → Model detector Deepfake**.
+
+Tài liệu API: `http://localhost:8000/docs`. Trạng thái adapter: `http://localhost:8000/health`.
 
 ## Chạy test
 
@@ -29,14 +42,16 @@ Từ thư mục `backend`, chạy:
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Test API dùng adapter giả; test artifact nạp model ONNX và bundle Phishing thật trong workspace. Lần chạy ngày 05/12/2026 có 42 test đạt, gồm route Phishing `tfidf_full_vn_6x` và `url_fallback`; đây là kiểm tra kỹ thuật, không đo độ chính xác trên dữ liệu web. Xem [TESTING.md](../TESTING.md) để biết phạm vi, artifact cần khôi phục và giới hạn đánh giá.
+Test API dùng adapter giả; test artifact nạp model ONNX và bundle Phishing thật trong workspace. Xem [TESTING.md](../TESTING.md) để biết phạm vi, artifact cần khôi phục và các giới hạn đánh giá. Bộ test chức năng không thay thế đánh giá độ chính xác trên tập dữ liệu có nhãn.
 
 ## Trạng thái và Fusion
 
+Quét toàn trang trả thêm `media_relation` và `multimodal_fusion`. Bộ hợp nhất đang dùng kết hợp cờ Phishing cấp trang, kết quả Deepfake theo từng ảnh, CTA nhạy cảm và quan hệ DOM quanh ảnh. Quan hệ được chia thành `STRONG`, `MODERATE`, `WEAK` hoặc `NONE`; cờ của hai nhánh cùng CTA nhạy cảm chỉ tạo `STRUCTURAL_CONVERGENCE` khi quan hệ DOM mạnh. Quan hệ vừa/yếu trả `REVIEW_RELATIONAL_SUPPORT`; nếu hai nhánh cùng có cờ nhưng không nối được ảnh với CTA thì trả `BRANCH_CONVERGENCE`. API xuất đồ thị và căn cứ theo từng ảnh.
+
+Phương pháp runtime không tải SigLIP2/CLIP và không cần huấn luyện model fusion. `context_text` được giữ làm căn cứ hiển thị; nội dung caption không được encoder chấm khớp. Việc một ảnh và CTA nằm gần nhau trong DOM chỉ là quan hệ cấu trúc, không chứng minh trang dùng ảnh để chứng thực lời mời gọi. Tập trang–media ghép cặp có nhãn vẫn cần thiết nếu muốn huấn luyện và hiệu chuẩn một điểm rủi ro chung.
+
 `/health` báo riêng trạng thái Deepfake và Phishing. Model không nạp được, thiếu ảnh/mặt hoặc lỗi suy luận phải giữ trạng thái phù hợp; các trường hợp đó không được đổi thành nhãn “an toàn”. Nhánh Phishing dùng ngưỡng và calibration trong bundle; kết quả có phạm vi cohort nguồn.
 
-Full Scan trả thêm multimodal_fusion: bộ luật ON-4C đối chiếu cảnh báo Phishing, kết quả Deepfake theo từng ảnh, quan hệ ảnh–hành động trong DOM và tùy chọn logit ảnh–chữ từ SigLIP2. Đây là nhãn hội tụ bằng chứng, không phải xác suất. SigLIP2 là tùy chọn; đặt preset cục bộ bằng SIGLIP2_MODEL_DIR hoặc tải preset bằng python scripts/download_siglip2.py. Backend giới hạn tối đa hai phép so khớp ảnh–chữ mỗi lượt.
-
-FUSION_STRATEGY=disabled vẫn giữ nguyên đối với điểm rủi ro vô hướng của FusionEngine: chưa bật combined_score hay risk_level tổng hợp nếu chưa có tập dữ liệu trang–media ghép cặp để fit, hiệu chuẩn và kiểm định độc lập. Nhãn ON-4C không được hiểu là điểm xác suất.
+Đầu ra fusion là nhãn cấu trúc, không phải điểm xác suất. Hai điểm model được giữ riêng vì chúng khác thang đo; hệ thống không cộng, lấy trung bình hoặc hiệu chuẩn chúng thành một điểm chung. Phương pháp runtime không tải SigLIP2/CLIP và không cần huấn luyện model fusion.
 
 Xem [ARCHITECTURE.md](ARCHITECTURE.md) để biết luồng xử lý, hợp đồng API và giới hạn triển khai.
