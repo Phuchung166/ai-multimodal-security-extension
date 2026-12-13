@@ -13,23 +13,22 @@ Tiện ích Chromium này kết hợp hai mô-đun phân tích riêng: phát hi�
 
 ## Cài đặt backend
 
-Yêu cầu Python 3.11. Từ thư mục `backend`, cài môi trường và chạy API:
+Yêu cầu Python 3.11 hoặc 3.12. Từ thư mục `backend`, cài môi trường và chạy API:
 
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
+.\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-Đặt checkpoint nguồn và artifact suy luận Deepfake tại:
+Đặt checkpoint mặc định của nhánh Deepfake tại (tệp `~553,6 MB` cần tải bổ sung nếu clone sạch từ Git):
 
 ```text
-moduleDeepfake/weights/xception_frequency_v2_deepfakefusion_selected.weights.h5
-moduleDeepfake/weights/xception_frequency_v2_deepfakefusion_selected.onnx
+moduleDeepfake/weights/dinov2_frequency_selected.keras
 ```
 
-Để quay lại checkpoint cũ, đặt `ACTIVE_MODEL=xception_frequency_v2` và `DEEPFAKE_MODEL_VERSION=xception-frequency-v2-seed42-onnx` trong `backend/.env`.
+*(Nếu cần đối chiếu với kiến trúc cũ, có thể đặt `ACTIVE_MODEL=xception_frequency_v2` và đặt `xception_frequency_v2_selected.weights.h5` / `.onnx` trong `moduleDeepfake/weights/`.)*
 
 Gói Phishing đã nằm trong `modulePhishing/bundle/`. Khi khởi động lần đầu, RetinaFace có thể cần tải model ONNX detector về cache của thư viện. API mặc định chạy cục bộ tại `http://localhost:8000`; không mở backend ra Internet nếu chưa cấu hình xác thực và giới hạn truy cập.
 

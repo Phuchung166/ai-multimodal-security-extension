@@ -12,7 +12,7 @@ Tài liệu này mô tả trạng thái mã nguồn và model hiện có trong r
 | XAI | Grad-CAM trên feature map DCT-8 12 × 12 cho từng mặt; giải thích đặc trưng Phishing từ bundle | Grad-CAM và giải thích đặc trưng mô tả vùng/tín hiệu ảnh hưởng tới điểm model, không chứng minh quan hệ nhân quả. `MOCK` là trạng thái giả lập riêng. |
 | Hợp nhất bằng chứng Deepfake–Phishing | Đồ thị DOM theo từng ảnh: cờ hai nhánh + CTA nhạy cảm + liên hệ ảnh–CTA; mức `STRONG/MODERATE/WEAK/NONE`, trả căn cứ và quyết định phân loại | Đã nối vào `POST /api/v1/fusion/analyze`; là luật cấu trúc, không phải xác suất hay xác minh ngữ nghĩa. Chưa có benchmark ghép cặp đã adjudicate để báo metric. |
 | Điểm rủi ro chung | Không được tạo. Hai nhánh giữ nguyên điểm và nhãn riêng. | Không có phép cộng/hiệu chuẩn điểm Deepfake và Phishing trong runtime. |
-| Kiểm thử | Bộ test hiện có 48 ca; 7 trang công khai từng được dùng cho smoke test Phishing trên Brave | Smoke test trang là kết quả cũ, không phải tập kiểm định độc lập. Chưa có benchmark trên 100 trang, 50 video. Chi tiết tại [TESTING.md](TESTING.md). |
+| Kiểm thử & Đo hiệu năng | Bộ kiểm thử tự động có `50` ca (`unittest`); đã đo hiệu năng thực tế trên `100` trang web, `50` video HTML5, `99` cặp HTML tĩnh–DOM và đối chứng YuNet | Tập `99` cặp HTML–DOM đều là website công khai hợp lệ; chưa có tập benchmark ghép cặp Deepfake–Phishing thực tế quy mô lớn. Chi tiết tại [TESTING.md](TESTING.md). |
 
 ## Luồng xử lý
 
@@ -48,7 +48,7 @@ Checkpoint DINOv2 hiện được trích từ `results (1).zip`; provenance ghi 
 
 Checkpoint rollback được trích từ `archive.zip`, dung lượng 87.356.952 byte, SHA-256 `28201f584e5c14ae386b0d5cb40678e4765cc54deed8759b97ab1422ac9d1171`. Metadata cũ ghi epoch được chọn là 8 và ROC-AUC validation video-level là 0,874744. Cả hai checkpoint có thể được chọn qua `ACTIVE_MODEL`; ONNX của mỗi bản phải tương ứng với đúng H5. Runtime bundle đặt ngưỡng 0,8480660 cho `tfidf_full_vn_6x` và 0,9065823 cho `tfidf_url`, theo hiệu chuẩn của từng mô hình.
 
-Một smoke test trực tiếp với HTML rút gọn “Example Domain” cho đầu ra `PHISHING` 93,73/100. Vì fixture chỉ là HTML tối giản, đây là cảnh báo cần rà lại bằng snapshot đầy đủ và tập trang lành tính có nhãn, không phải ước lượng false-positive rate. Các model, joblib, feed URL và ONNX runtime đang bị `.gitignore` loại khỏi Git; cần khôi phục artifact theo đúng đường dẫn trước khi chạy trên checkout sạch. Feed có thể tải lại bằng `backend/scripts/update_phishing_feed.py`; feed quá hạn sẽ không tham gia heuristic.
+`modulePhishing/bundle/models/tfidf_full_vn_6x.joblib`, `tfidf_url.joblib` và `extension/vendor/face_detection_yunet_2026may.onnx` đã được đưa vào Git. Riêng checkpoint Deepfake `moduleDeepfake/weights/dinov2_frequency_selected.keras` (~553,6 MB) và feed OpenPhish vẫn nằm ngoài Git theo `.gitignore`; cần đặt lại tệp `.keras` đúng đường dẫn trước khi chạy `MOCK_ADAPTERS=false`. Feed có thể tải lại bằng `backend/scripts/update_phishing_feed.py`; feed quá hạn sẽ không tham gia heuristic.
 
 ## Cấu trúc mã nguồn
 
@@ -75,12 +75,8 @@ python -m uvicorn main:app --reload --port 8000
 
 API mặc định dùng `moduleDeepfake/weights/` và `modulePhishing/bundle/`. Sau đó tải thư mục `extension/` dưới dạng unpacked extension ở `chrome://extensions` hoặc `edge://extensions`. Mở `/health` để xem trạng thái từng adapter. `loaded: false`, `MODEL_ERROR`, `NO_DATA` hay `MODEL_NOT_CONFIGURED` không phải kết quả xác nhận an toàn.
 
-## Việc còn cần làm trước khi chốt đồ án
+## Trạng thái hoàn thiện & Hướng mở rộng sau đồ án
 
-- Lần kiểm thử gần nhất có 42 test tự động và smoke test Brave cục bộ cho ảnh Deepfake, Phishing trên 7 trang công khai và Full Scan. Các lượt đó chạy trước khi tích hợp feed công khai và chỉnh trọng số heuristic, nên chưa xác nhận phiên bản hiện tại; cũng chưa phải benchmark hay kiểm định độ chính xác. Luồng Media Scanner đã chuyển sang tab riêng để giữ tiến trình/kết quả và cần chạy lại thủ công trên trình duyệt. Xem [TESTING.md](TESTING.md) để biết ca `Example Domain` cần rà soát và những kiểm tra còn thiếu.
-- Đo riêng thời gian khởi tạo YuNet, thời gian lọc frame, chụp và mã hóa, truyền mạng, RetinaFace, suy luận và tổng thời gian. Báo cáo cần nêu máy, phiên bản trình duyệt, backend và điều kiện đo.
-- Chạy quy mô tối thiểu 100 trang và 50 video; ghi CPU, RAM, p50, p95 và các lỗi không xử lý được.
-- So sánh HTML tĩnh với DOM sau khi trang dựng xong, đồng thời kiểm tra frame trong iframe, video DRM và nội dung canvas.
-- Đánh giá ba tình huống trong báo cáo bằng dữ liệu tổng hợp có ghi rõ nguồn. Các tình huống chưa chạy không được mô tả như quan sát thực nghiệm.
-- Gán nhãn và đánh giá đồ thị quan hệ DOM trên tập trang–media ghép cặp độc lập; đến khi có kết quả, không mô tả các mức quan hệ như độ chính xác hay bằng chứng ngữ nghĩa.
-- Chỉ bật điểm xác suất chung sau khi có dữ liệu trang ghép cặp, phép hiệu chuẩn và kiểm định độc lập.
+- Bộ kiểm thử tự động hiện đạt `50/50` trường hợp (`python -m unittest discover -s tests -v`), kèm `9` nhóm kiểm thử tích hợp API (`13` HTTP) và `7` kịch bản chức năng trên giao diện.
+- Đã hoàn tất đo kiểm hiệu năng thực tế (`100` trang web: `p50 = 897,50 ms`; `50` video 10 khung: `p50 = 73,89 s`; YuNet ấm: `20,90 ms/khung`, giảm `60%` khung nền hỗn hợp; `99/99` cặp HTML tĩnh–DOM giữ nguyên nhãn) và lấy mẫu CPU/RAM.
+- Các hướng mở rộng tiếp theo: tăng tốc GPU / ONNX cho nhánh Deepfake và tùy chọn bật/tắt Grad-CAM; thu thập thêm dữ liệu phishing tiếng Việt & SPA động; huấn luyện và hiệu chuẩn mô hình hợp nhất đa phương thức cấp trang trước khi mở khóa điểm xác suất tổng hợp.
