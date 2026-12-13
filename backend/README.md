@@ -5,25 +5,25 @@ FastAPI cung cấp API cho hai adapter đã cấu hình trong repository:
 - Deepfake: mặc định dùng DINOv2 ViT-B/14 + block-DCT, nạp checkpoint Keras tại `../moduleDeepfake/weights/dinov2_frequency_selected.keras` qua KerasHub; RetinaFace tạo crop và Grad-CAM dùng feature map DCT-8 12 × 12. Model Xception + block-DCT DeepFakeFusion-399K và đường ONNX vẫn được giữ để đối chiếu; xem [hướng dẫn model](../moduleDeepfake/MODEL_ADAPTER_GUIDE.md).
 - Ảnh có nhiều mặt: RetinaFace chấm riêng tối đa 10 khuôn mặt có hộp phát hiện lớn nhất; điểm ảnh là điểm cao nhất trong số mặt đã chấm. API trả bbox, điểm, nhãn và heatmap theo từng mặt nếu Grad-CAM khả dụng. Nếu có hơn 10 mặt, các mặt nhỏ hơn có thể bị bỏ qua; ảnh đám đông chưa được đánh giá.
 - ResNet18 được chạy dưới dạng ONNX Runtime. Checkpoint `.pth` chỉ cần PyTorch trong bước xuất một lần; adapter xác thực hai logits và chạy CPU. Thứ tự lớp mặc định là `ai_images=0`, `real_images=1`; đổi `fake_class_index` nếu notebook ghi thứ tự khác. Đặt `crop_faces=true` nếu notebook huấn luyện trên từng face crop.
-- Phishing: `tfidf_full` và URL fallback từ `../modulePhishing/bundle/`.
+- Phishing: `tfidf_full_vn_6x` và `tfidf_url` fallback từ `../modulePhishing/bundle/` (đã đóng gói sẵn trong Git).
 - Heuristic Phishing đối chiếu chính xác URL với snapshot OpenPhish Community ở `../modulePhishing/data/openphish_community.txt`. Tải/cập nhật snapshot bằng `python scripts/update_phishing_feed.py` từ thư mục `backend`. File snapshot bị `.gitignore` loại khỏi Git; feed quá 36 giờ không được dùng. Đối chiếu cục bộ không truy cập URL đang quét. Một số giá trị query nhạy cảm bị lọc trước khi gửi API, nên feed entry phụ thuộc vào giá trị bị lọc có thể không khớp.
 
 ## Khởi chạy
 
-Tạo môi trường Python 3.11, cài thư viện và chạy từ thư mục này:
+Tạo môi trường Python 3.11 hoặc 3.12, cài thư viện và chạy từ thư mục này:
 
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
+.\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
 Để xuất checkpoint `.pth` sang ONNX, cài dependency xuất model trong thư mục `backend`:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-export-pth.txt
-.\.venv\Scripts\python.exe scripts\export_resnet18_pth.py --checkpoint C:\Users\tranv\Downloads\best_model.pth --output C:\Users\tranv\Downloads\best_model_resnet18.onnx
+.\venv\Scripts\python.exe -m pip install -r requirements-export-pth.txt
+.\venv\Scripts\python.exe scripts\export_resnet18_pth.py --checkpoint <đường_dẫn_checkpoint>\best_model.pth --output <đường_dẫn_đích>\best_model_resnet18.onnx
 ```
 
 Script kiểm tra logits PyTorch/ONNX khớp trước khi ghi file đích. Trong `.env`,

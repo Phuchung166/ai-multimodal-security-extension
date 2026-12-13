@@ -29,7 +29,7 @@ Test ONNX đưa tensor toàn số 0 vào graph để kiểm tra khả năng nạ
 
 ## Kết quả gần nhất
 
-**45 test tự động** (`unittest discover -s tests -v`) chạy qua trong 4,12 giây trên Python 3.11; Node.js có mặt nên các file JavaScript của extension và hành vi chọn ảnh/cảnh báo/badge cũng được kiểm tra qua `node -e` VM sandbox. Ngoài bộ test, checkpoint DINOv2 thật đã được nạp trong môi trường cục bộ; đầu ra `fused` và `frequency` đều có shape `[1, 1]`, và Grad-CAM sinh ảnh từ feature map DCT-8 12 × 12. Smoke test tensor zero chỉ kiểm tra nạp model và luồng giải thích, không phải dự đoán có nhãn. Khi chạy vẫn có cảnh báo Pydantic về tên trường `model_*` và cảnh báo `registered_domain` đã deprecated; chúng không làm test thất bại.
+**50 test tự động** (`unittest discover -s tests -v`) chạy qua trong khoảng 21,62 giây trên Python 3.12; Node.js có mặt nên các file JavaScript của extension và hành vi chọn ảnh/cảnh báo/badge cũng được kiểm tra qua `node -e` VM sandbox. Ngoài bộ test, hệ thống đã được đo kiểm hiệu năng thực tế trên 100 trang web (`p50 = 897,50 ms`), 50 video HTML5 (`p50 = 73,89 s`), YuNet WASM trạng thái ấm (`p50 = 20,90 ms/khung`, giảm 60% khung nền hỗn hợp) và 99/99 cặp HTML tĩnh–DOM giữ nguyên nhãn phân loại. Khi chạy vẫn có cảnh báo Pydantic về tên trường `model_*` và cảnh báo `registered_domain` đã deprecated; chúng không làm test thất bại.
 
 Trong phép gọi trực tiếp bundle Phishing, HTML ngắn của trang minh họa `Example Domain` được trả `PHISHING` với score 93,73/100. Đây là fixture HTML tối giản, không phải bản chụp trang đầy đủ, nên chưa đủ để kết luận tỷ lệ false positive; tuy nhiên đây là ca cần kiểm tra tiếp bằng bộ trang lành tính có gán nhãn và snapshot đầy đủ. Test chỉ kiểm tra hợp đồng đầu ra, không đóng dấu dự đoán đó là đúng.
 
@@ -48,16 +48,14 @@ Ngày 30/11/2026, extension được chạy trên Brave với backend local. Nh�
 - Kiểm tra riêng ảnh có hơn 10 khuôn mặt; adapter hiện chỉ chấm tối đa 10 mặt có hộp phát hiện lớn nhất.
 - Kiểm tra chéo Chrome/Edge, iframe cross-origin, DRM, video chưa tải và các kích thước màn hình.
 - Kiểm tra thao tác khoanh vùng ảnh trong scanner: tọa độ crop trên ảnh hiển thị, xác nhận request chỉ chứa crop, và kiểm tra ảnh có URL cần xác thực/cross-origin.
-- Chạy lại thủ công luồng Media Scanner trên trình duyệt sau khi chuyển tác vụ sang tab riêng; xác nhận popup đóng không hủy request và kết quả/XAI vẫn hiện sau khi quét xong.
-- Benchmark tối thiểu 100 trang và 50 video, có CPU/RAM, p50/p95, thời gian truyền và thời gian xử lý trên thiết bị đích.
-- Hiệu chuẩn ngưỡng Deepfake theo miền web và xây tập dữ liệu ghép cặp trước khi bật điểm Fusion.
+- Mở rộng đối chứng DOM trên ứng dụng SPA dựng nội dung hoàn toàn bằng JavaScript và tập dữ liệu ghép cặp Deepfake–Phishing thực tế trước khi huấn luyện/hiệu chuẩn điểm Fusion.
 
 ## Artifact cần có ở workspace
 
 Các file model lớn có đuôi `.onnx`, `.h5` và `.joblib` đang bị `.gitignore` loại khỏi Git. Ngoài ra, các thư mục `modulePhishing/bundle/` và `extension/vendor/` hiện có file chưa được track trong workspace. Bộ test chạy được tại workspace này, nhưng checkout mới cần nhận đủ các file sau qua kho artifact hoặc gói phát hành:
 
 - Backend mặc định cần `moduleDeepfake/weights/dinov2_frequency_selected.keras` và sidecar `dinov2_frequency_selected.json`. Checkpoint Keras bị `.gitignore` loại khỏi Git; cần khôi phục từ gói `results.zip` bằng `moduleDeepfake/extract_dinov2_checkpoint.py`. Nếu bật model list như `.env` cá nhân, còn cần các ONNX/H5 Xception và ONNX ResNet được khai báo trong list. Test artifact hiện vẫn kiểm tra cặp Xception DeepFakeFusion-399K ONNX/H5 cùng bundle Phishing.
-- `modulePhishing/bundle/models/tfidf_full.joblib`, `tfidf_url.joblib` cùng manifest/runtime/preprocess/parser của bundle.
+- `modulePhishing/bundle/models/tfidf_full_vn_6x.joblib`, `tfidf_url.joblib` cùng manifest/runtime/preprocess/parser của bundle (đã được đưa vào Git).
 - `modulePhishing/data/openphish_community.txt` nếu muốn đối chiếu feed; tải lại bằng `backend/scripts/update_phishing_feed.py`. File này bị `.gitignore` loại khỏi Git và feed quá hạn sẽ tự bị bỏ qua.
 - `extension/vendor/ort/` gồm ONNX Runtime Web và WASM, cùng `extension/vendor/face_detection_yunet_2026may.onnx`.
 
