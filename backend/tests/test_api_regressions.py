@@ -166,5 +166,163 @@ class HealthEndpointRegressionTests(unittest.TestCase):
         self.assertTrue(body["modules"]["phishing"]["loaded"])
 
 
+def _make_png_data_url() -> str:
+    import base64
+    import io
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32), color=(128, 128, 128)).save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+class VideoAndSessionApiRegressionTests(unittest.TestCase):
+    def setUp(self):
+        self.client = make_api_client()
+
+    def test_video_session_lifecycle_and_validation_bounds(self):
+        created = self.client.post("/api/v1/deepfake/session", json={"mode": "video"})
+        self.assertEqual(created.status_code, 200)
+        session_id = created.json()["session_id"]
+        self.assertGreaterEqual(len(session_id), 16)
+        try:
+            sample_url = _make_png_data_url()
+            # Fewer than 3 frames must be rejected (422)
+            too_few = self.client.post("/api/v1/deepfake/video/analyze", json={
+                "url": "https://video.example.test/",
+                "id": "vid-1",
+                "src": "https://video.example.test/clip.mp4",
+                "session_id": session_id,
+                "duration_seconds": 30.0,
+                "segment_start_seconds": 0.0,
+                "segment_end_seconds": 30.0,
+                "frames": [
+                    {"timestamp_seconds": 1.0, "data_url": sample_url},
+                    {"timestamp_seconds": 2.0, "data_url": sample_url},
+                ],
+            })
+            self.assertEqual(too_few.status_code, 422)
+
+            # Segment > 120s must be rejected (422)
+            too_long = self.client.post("/api/v1/deepfake/video/analyze", json={
+                "url": "https://video.example.test/",
+                "id": "vid-1",
+                "src": "https://video.example.test/clip.mp4",
+                "session_id": session_id,
+                "duration_seconds": 300.0,
+                "segment_start_seconds": 0.0,
+                "segment_end_seconds": 150.0,
+                "frames": [
+                    {"timestamp_seconds": 1.0, "data_url": sample_url},
+                    {"timestamp_seconds": 2.0, "data_url": sample_url},
+                    {"timestamp_seconds": 3.0, "data_url": sample_url},
+                ],
+            })
+            self.assertEqual(too_long.status_code, 422)
+        finally:
+            deleted = self.client.delete(f"/api/v1/deepfake/session/{session_id}")
+            self.assertEqual(deleted.status_code, 200)
+
+    def test_video_endpoint_returns_frame_findings_and_gradcam(self):
+        created = self.client.post("/api/v1/deepfake/session", json={"mode": "video"})
+        session_id = created.json()["session_id"]
+        sample_url = _make_png_data_url()
+        prediction = NormalizedPrediction(
+            status=PipelineStatus.COMPLETED,
+            classification="DEEPFAKE",
+            score=84.0,
+            score_type=ScoreType.MODEL_SCORE_UNCALIBRATED,
+            processing_time_ms=5.1,
+            metadata={
+                "model_version": "dinov2-test",
+                "face_detected": True,
+                "face_bbox": [2, 2, 28, 28],
+                "face_count": 1,
+                "grad_cam_available": True,
+                "artifacts": ["data:image/png;base64,AAAA"],
+                "face_findings": [
+                    {"face_index": 1, "face_bbox": [2, 2, 28, 28], "deepfake_score": 84.0,
+                     "classification": "DEEPFAKE", "grad_cam_available": True,
+                     "artifacts": ["data:image/png;base64,AAAA"]},
+                ],
+            },
+        )
+        try:
+            with patch("services.deepfake_service.get_deepfake_adapter", return_value=StaticAdapter(prediction)):
+                response = self.client.post("/api/v1/deepfake/video/analyze", json={
+                    "url": "https://video.example.test/",
+                    "id": "vid-1",
+                    "src": "https://video.example.test/clip.mp4",
+                    "session_id": session_id,
+                    "duration_seconds": 30.0,
+                    "segment_start_seconds": 0.0,
+                    "segment_end_seconds": 30.0,
+                    "frames": [
+                        {"timestamp_seconds": 2.0, "data_url": sample_url},
+                        {"timestamp_seconds": 10.0, "data_url": sample_url},
+                        {"timestamp_seconds": 20.0, "data_url": sample_url},
+                    ],
+                })
+            self.assertEqual(response.status_code, 200)
+            body = response.json()
+            self.assertEqual(body["status"], "COMPLETED")
+            self.assertEqual(body["items"][0]["deepfake_score"], 84.0)
+            self.assertEqual(len(body["items"][0]["frame_findings"]), 3)
+            self.assertTrue(body["items"][0]["frame_findings"][0]["face_findings"][0]["grad_cam_available"])
+        finally:
+            self.client.delete(f"/api/v1/deepfake/session/{session_id}")
+
+
+class FusionApiRegressionTests(unittest.TestCase):
+    def setUp(self):
+        self.client = make_api_client()
+
+    def test_fusion_keeps_branch_scores_separate_and_builds_structural_convergence(self):
+        df_pred = NormalizedPrediction(
+            status=PipelineStatus.COMPLETED,
+            classification="DEEPFAKE",
+            score=88.0,
+            score_type=ScoreType.MODEL_SCORE_UNCALIBRATED,
+            metadata={
+                "model_version": "dinov2-test",
+                "face_detected": True,
+                "face_bbox": [4, 4, 24, 24],
+                "face_count": 1,
+            },
+        )
+        ph_pred = NormalizedPrediction(
+            status=PipelineStatus.COMPLETED,
+            classification="PHISHING",
+            score=91.2,
+            score_type=ScoreType.CALIBRATED_PROBABILITY,
+            metadata={"model_version": "tfidf_full_vn_6x-source-calibrated", "route": "tfidf_full_vn_6x"},
+        )
+        with patch("services.deepfake_service.download_image", new=AsyncMock(
+            return_value=np.zeros((48, 48, 3), dtype=np.uint8)
+        )), patch("services.deepfake_service.get_deepfake_adapter", return_value=StaticAdapter(df_pred)), \
+             patch("services.pipelines.phishing.get_phishing_adapter", return_value=StaticAdapter(ph_pred)):
+            response = self.client.post("/api/v1/fusion/analyze", json={
+                "url": "https://verify-bank.example.test/login",
+                "content": "Xác minh tài khoản ngân hàng ngay",
+                "html_snapshot": "<html><body><form action='https://evil.test'><input type='password'></form></body></html>",
+                "media": [{
+                    "id": "img-1",
+                    "src": "https://cdn.example.test/avatar.jpg",
+                    "type": "image",
+                    "dom_relation": "DIRECT_IMAGE_ACTION",
+                    "context_source": "FIGCAPTION",
+                    "context_text": "Giám đốc điều hành xác nhận",
+                    "action_text": "Đăng nhập và xác minh OTP ngay",
+                }],
+            })
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["status"], "COMPLETED")
+        self.assertEqual(body["deepfake"]["result"]["score"], 88.0)
+        self.assertEqual(body["phishing"]["result"]["score"], 91.2)
+        self.assertEqual(body["multimodal_fusion"]["decision"], "STRUCTURAL_CONVERGENCE")
+        self.assertFalse(body["multimodal_fusion"]["calibrated"])
+
+
 if __name__ == "__main__":
     unittest.main()

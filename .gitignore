@@ -30,6 +30,8 @@ htmlcov/
 *.safetensors
 *.pkl
 *.joblib
+!modulePhishing/bundle/models/tfidf_full_vn_6x.joblib
+!modulePhishing/bundle/models/tfidf_url.joblib
 /extension/vendor/onnxruntime-web-1.31.1.tgz
 !/extension/vendor/face_detection_yunet_2026may.onnx
 /modulePhishing/data/openphish_community.txt
@@ -44,6 +46,7 @@ htmlcov/
 /.continue/
 /.tmp_*/
 /_report_render/
+/_tmp_docx_render_lib/
 /bao_cao_deepfake/
 /VietBaoCao/
 /scratch_*

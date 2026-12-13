@@ -32,13 +32,9 @@ class Settings(BaseSettings):
     deepfake_model_version: str = "dinov2-vit-b14-frequency-hidf-gravex-segdeep-seed42"
     phishing_model_version: str = "phishing-unconfigured"
     deepfake_adapter: str = "services.model_adapters.dinov2:Dinov2Adapter"
-    phishing_adapter: str = "services.model_adapters.phishing:PhishingAdapter"
-    phishing_classifier: str | None = None
-    phishing_dual_tfidf: bool = True
-    # Optional per-branch model lists. When present, each configured adapter is
+    # Optional Deepfake model list. When present, each configured adapter is
     # run and reported separately; a mean score remains explicitly uncalibrated.
     deepfake_models: list[dict[str, Any]] = Field(default_factory=list)
-    phishing_models: list[dict[str, Any]] = Field(default_factory=list)
     mock_adapters: bool = False
     dinov2_checkpoint_path: Path = (
         Path(__file__).resolve().parent.parent / "moduleDeepfake" / "weights" / "dinov2_frequency_selected.keras"

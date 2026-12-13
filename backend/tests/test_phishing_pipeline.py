@@ -240,8 +240,8 @@ class FakeLinearBundleModel:
         }
 
 
-class DualTfidfAdapterTests(unittest.TestCase):
-    def _build_temp_bundle(self, root_dir: str, *, include_vn: bool, vn_logit: float = 4.0, std_logit: float = -4.0) -> "Path":
+class PhishingModelRoutingTests(unittest.TestCase):
+    def _build_temp_bundle(self, root_dir: str, *, include_primary: bool = True) -> "Path":
         import hashlib
         import json
         import shutil
@@ -255,17 +255,17 @@ class DualTfidfAdapterTests(unittest.TestCase):
         for fname in ("common.py", "classical.py", "dataset_extract.py", "preprocess.json"):
             shutil.copy2(repo_bundle / fname, bundle / fname)
 
-        joblib.dump(FakeLinearBundleModel(std_logit, "std"), models_dir / "tfidf_full.joblib")
+        joblib.dump(FakeLinearBundleModel(4.0, "std"), models_dir / "tfidf_full.joblib")
         joblib.dump(FakeLinearBundleModel(-3.0, "url"), models_dir / "tfidf_url.joblib")
-        if include_vn:
-            joblib.dump(FakeLinearBundleModel(vn_logit, "vn6x"), models_dir / "tfidf_full_vn_6x.joblib")
+        if include_primary:
+            joblib.dump(FakeLinearBundleModel(-4.0, "vn6x"), models_dir / "tfidf_full_vn_6x.joblib")
 
         unit_cal = {"calibrator": {"a": 1.0, "b": 0.0, "method": "positive-slope Platt"}, "threshold": 0.85}
         runtime = {
             "dataset_id": "test-cohort",
             "data_config": json.loads((repo_bundle / "runtime.json").read_text(encoding="utf-8"))["data_config"],
-            "winner": {"kind": "classical", "path": "models/tfidf_full.joblib"},
-            "winner_name": "tfidf_full",
+            "winner": {"kind": "classical", "path": "models/tfidf_full_vn_6x.joblib"},
+            "winner_name": "tfidf_full_vn_6x",
             "winner_calibration": unit_cal,
             "fallback": {"kind": "classical", "path": "models/tfidf_url.joblib"},
             "fallback_calibration": unit_cal,
@@ -289,56 +289,52 @@ class DualTfidfAdapterTests(unittest.TestCase):
         (bundle / "manifest.json").write_text(json.dumps({"files": files}), encoding="utf-8")
         return Path(root_dir)
 
-    def test_dual_tfidf_runs_both_models_when_present_and_falls_back_without_html(self):
+    def test_selected_models_route_page_and_url_inputs(self):
         import tempfile
         from schemas.model import ScoreType
         from services.model_adapters.phishing import PhishingAdapter
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            model_dir = self._build_temp_bundle(tmpdir, include_vn=True, std_logit=-3.0, vn_logit=4.0)
+            model_dir = self._build_temp_bundle(tmpdir)
             with patch("services.model_adapters.phishing.get_settings", return_value=SimpleNamespace(
-                phishing_model_dir=model_dir, phishing_classifier=None,
-                phishing_dual_tfidf=True, phishing_model_version="phishing-unconfigured", mock_adapters=False,
+                phishing_model_dir=model_dir, phishing_model_version="phishing-unconfigured", mock_adapters=False,
             )):
                 adapter = PhishingAdapter()
-                info = adapter.load_model()
+                with patch.object(adapter, "_load_verified_joblib", wraps=adapter._load_verified_joblib) as load:
+                    info = adapter.load_model()
                 self.assertTrue(info.loaded, info.error)
-                self.assertIn("dual_tfidf", info.version)
+                self.assertEqual([call.args[2] for call in load.call_args_list], ["tfidf_full_vn_6x", "tfidf_url"])
 
-                html = "<html><body><h1>Xac minh tai khoan</h1><p>Nhap ma OTP ngay.</p></body></html>"
-                dual_pred = adapter.predict({"_runtime_context": {"url": "https://vn-bank.example/", "html": html}})
-                self.assertEqual(dual_pred.status, PipelineStatus.COMPLETED)
-                self.assertEqual(dual_pred.classification, "PHISHING")
-                self.assertEqual(dual_pred.score_type, ScoreType.MODEL_SCORE_UNCALIBRATED)
-                rows = dual_pred.metadata["model_predictions"]
-                self.assertEqual([r["model_name"] for r in rows], ["tfidf_full", "tfidf_full_vn_6x"])
-                self.assertEqual(rows[0]["classification"], "LEGITIMATE")
-                self.assertEqual(rows[1]["classification"], "PHISHING")
-                self.assertEqual(rows[1]["score_type"], ScoreType.CALIBRATED_PROBABILITY.value)
-
-                url_pred = adapter.predict({"_runtime_context": {"url": "https://vn-bank.example/", "html": None}})
-                self.assertEqual(url_pred.metadata["route"], "url_fallback")
-                self.assertEqual(url_pred.score_type, ScoreType.CALIBRATED_PROBABILITY)
-
-    def test_dual_tfidf_reports_missing_vn_model_cleanly_without_breaking_single_route(self):
-        import tempfile
-        from schemas.model import ScoreType
-        from services.model_adapters.phishing import PhishingAdapter
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            model_dir = self._build_temp_bundle(tmpdir, include_vn=False, std_logit=-3.0)
-            with patch("services.model_adapters.phishing.get_settings", return_value=SimpleNamespace(
-                phishing_model_dir=model_dir, phishing_classifier=None,
-                phishing_dual_tfidf=True, phishing_model_version="phishing-unconfigured", mock_adapters=False,
-            )):
-                adapter = PhishingAdapter()
-                info = adapter.load_model()
-                self.assertTrue(info.loaded, info.error)
+                url = "https://example.org/"
                 html = "<html><body><h1>Hello</h1><p>Example page.</p></body></html>"
-                pred = adapter.predict({"_runtime_context": {"url": "https://example.org/", "html": html}})
-                self.assertEqual(pred.score_type, ScoreType.CALIBRATED_PROBABILITY)
-                self.assertEqual(pred.metadata["route"], "tfidf_full")
-                self.assertEqual(pred.metadata["dual_tfidf"]["missing_optional_models"], ["tfidf_full_vn_6x"])
+                page_pred = adapter.predict({"_runtime_context": {"url": url, "html": html}})
+                self.assertEqual(page_pred.status, PipelineStatus.COMPLETED)
+                self.assertEqual(page_pred.classification, "LEGITIMATE")
+                self.assertEqual(page_pred.score_type, ScoreType.CALIBRATED_PROBABILITY)
+                self.assertEqual(page_pred.metadata["route"], "tfidf_full_vn_6x")
+                self.assertEqual(page_pred.metadata["model_kind"], "tfidf_full_vn_6x")
+
+                for fallback_html in (None, " ", "x" * 1_000_001):
+                    with self.subTest(html_length=len(fallback_html or "")):
+                        url_pred = adapter.predict({"_runtime_context": {"url": url, "html": fallback_html}})
+                        self.assertEqual(url_pred.status, PipelineStatus.COMPLETED)
+                        self.assertEqual(url_pred.metadata["route"], "url_fallback")
+                        self.assertEqual(url_pred.metadata["model_kind"], "tfidf_url")
+                        self.assertEqual(url_pred.score_type, ScoreType.CALIBRATED_PROBABILITY)
+
+    def test_missing_primary_artifact_does_not_load_alternate_model(self):
+        import tempfile
+        from services.model_adapters.phishing import PhishingAdapter
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            model_dir = self._build_temp_bundle(tmpdir, include_primary=False)
+            with patch("services.model_adapters.phishing.get_settings", return_value=SimpleNamespace(
+                phishing_model_dir=model_dir, phishing_model_version="phishing-unconfigured", mock_adapters=False,
+            )):
+                adapter = PhishingAdapter()
+                info = adapter.load_model()
+                self.assertFalse(info.loaded)
+                self.assertIn("tfidf_full_vn_6x.joblib", info.error)
 
 
 if __name__ == "__main__":

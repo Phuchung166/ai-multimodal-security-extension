@@ -12,25 +12,18 @@ from pathlib import Path
 import numpy as np
 
 from config import get_settings
-from schemas.model import ModelInfo, ModelPrediction, NormalizedPrediction, PipelineStatus, ScoreType
+from schemas.model import ModelInfo, NormalizedPrediction, PipelineStatus, ScoreType
 
-DEFAULT_DUAL_TFIDF_CANDIDATES = ("tfidf_full", "tfidf_full_vn_6x")
+PRIMARY_MODEL = "tfidf_full_vn_6x"
+FALLBACK_MODEL = "tfidf_url"
 
 
 class PhishingAdapter:
-    def __init__(self, classifier: str | None = None, dual_tfidf: bool | None = None) -> None:
+    def __init__(self) -> None:
         self.settings = get_settings()
         self.bundle_dir = Path(self.settings.phishing_model_dir) / "bundle"
-        self.classifier = classifier if classifier is not None else self.settings.phishing_classifier
-        self.dual_tfidf = self.settings.phishing_dual_tfidf if dual_tfidf is None else bool(dual_tfidf)
         self._models: dict[str, object] = {}
-        self._companion_models: dict[str, tuple[object, dict]] = {}
-        self._missing_companions: list[str] = []
-        self._primary_name: str = self.classifier or "tfidf_full"
-        self._primary_spec: dict = {}
-        self._primary_calibration: dict = {}
         self._runtime: dict = {}
-        self._preprocess: dict = {}
         self._parser = None
         self._error: str | None = None
 
@@ -66,37 +59,6 @@ class PhishingAdapter:
         parser_spec.loader.exec_module(parser)
         self._parser = parser
 
-    def _resolve_model_entry(self, name: str) -> tuple[dict, dict]:
-        """Resolve a classical classifier's runtime spec and calibration metadata."""
-        winner_name = self._runtime.get("winner_name", "tfidf_full")
-        fallback_name = "tfidf_url"
-        models_meta = self._runtime.get("models") or {}
-        options = self._runtime.get("classifier_options") or {}
-        if name == winner_name and self.classifier is None:
-            spec = dict(self._runtime["winner"])
-            calibration = dict(self._runtime["winner_calibration"])
-            return spec, calibration
-        if name == fallback_name:
-            spec = dict(self._runtime["fallback"])
-            calibration = dict(self._runtime["fallback_calibration"])
-            return spec, calibration
-
-        spec = dict(options.get(name) or {})
-        if not spec and name == winner_name:
-            spec = dict(self._runtime["winner"])
-        elif not spec and name in models_meta:
-            spec = {"kind": "classical", "path": f"models/{name}.joblib"}
-        if not spec:
-            raise RuntimeError(f"Unknown phishing classifier {name!r} in runtime.json.")
-
-        calibration = dict(
-            models_meta.get(name)
-            or (self._runtime["winner_calibration"] if name == winner_name else {})
-        )
-        if "calibrator" not in calibration or "threshold" not in calibration:
-            raise RuntimeError(f"Missing calibration metadata for phishing classifier {name!r}.")
-        return spec, calibration
-
     def _load_verified_joblib(self, manifest: dict, spec: dict, label: str):
         """Verify bundle path containment and SHA-256 before deserializing joblib."""
         if spec.get("kind") != "classical":
@@ -111,65 +73,28 @@ class PhishingAdapter:
         import joblib
         return joblib.load(path)
 
-    def _load_companions(self, manifest: dict) -> None:
-        """Load optional paired classical TF-IDF classifiers (e.g. standard + vn_6x)."""
-        self._companion_models.clear()
-        self._missing_companions.clear()
-        if not self.dual_tfidf or self.classifier is not None:
-            return
-        candidates: list[str] = list(DEFAULT_DUAL_TFIDF_CANDIDATES)
-        for option_name, spec in (self._runtime.get("classifier_options") or {}).items():
-            if (
-                isinstance(spec, dict)
-                and spec.get("kind") == "classical"
-                and option_name not in candidates
-            ):
-                candidates.append(option_name)
-
-        models_meta = self._runtime.get("models") or {}
-        options = self._runtime.get("classifier_options") or {}
-        for name in candidates:
-            if name == self._primary_name:
-                continue
-            declared = name in options or name in models_meta
-            spec = dict(options.get(name) or {"kind": "classical", "path": f"models/{name}.joblib"})
-            if spec.get("kind") != "classical":
-                continue
-            relative = Path(spec["path"])
-            candidate_path = (self.bundle_dir / relative).resolve()
-            if not declared or not candidate_path.is_file():
-                self._missing_companions.append(name)
-                continue
-            try:
-                _, calibration = self._resolve_model_entry(name)
-            except RuntimeError:
-                self._missing_companions.append(name)
-                continue
-            model = self._load_verified_joblib(manifest, spec, f"companion:{name}")
-            self._companion_models[name] = (model, calibration)
-
     def load_model(self) -> ModelInfo:
         if self.settings.mock_adapters:
             return ModelInfo(configured=True, loaded=True, version="phishing-mock-v1 [MOCK]")
         try:
             manifest = json.loads((self.bundle_dir / "manifest.json").read_text(encoding="utf-8"))
             self._runtime = json.loads((self.bundle_dir / "runtime.json").read_text(encoding="utf-8"))
-            self._preprocess = json.loads((self.bundle_dir / "preprocess.json").read_text(encoding="utf-8"))
+            primary_spec = self._runtime["winner"]
+            fallback_spec = self._runtime["fallback"]
+            if (
+                self._runtime.get("winner_name") != PRIMARY_MODEL
+                or Path(primary_spec["path"]).stem != PRIMARY_MODEL
+                or Path(fallback_spec["path"]).stem != FALLBACK_MODEL
+            ):
+                raise RuntimeError(f"Expected {PRIMARY_MODEL} and {FALLBACK_MODEL} in the phishing bundle.")
             self._load_classical_class()
-            primary_name = self.classifier or self._runtime.get("winner_name", "tfidf_full")
-            primary_spec, primary_calibration = self._resolve_model_entry(primary_name)
-            fallback_spec, fallback_calibration = self._resolve_model_entry("tfidf_url")
-            self._models["winner"] = self._load_verified_joblib(manifest, primary_spec, primary_name)
-            self._models["fallback"] = self._load_verified_joblib(manifest, fallback_spec, "fallback")
-            self._primary_name = primary_name
-            self._primary_spec = primary_spec
-            self._primary_calibration = primary_calibration
-            self._load_companions(manifest)
+            self._models = {
+                "winner": self._load_verified_joblib(manifest, primary_spec, PRIMARY_MODEL),
+                "fallback": self._load_verified_joblib(manifest, fallback_spec, FALLBACK_MODEL),
+            }
             self._error = None
         except Exception as error:
             self._models.clear()
-            self._companion_models.clear()
-            self._missing_companions.clear()
             self._error = f"Phishing model load failed: {str(error)[:220]}"
         if not self._models:
             return ModelInfo(configured=(self.bundle_dir / "runtime.json").is_file(),
@@ -179,11 +104,7 @@ class PhishingAdapter:
     def _version(self) -> str:
         if self.settings.phishing_model_version != "phishing-unconfigured":
             return self.settings.phishing_model_version
-        active = [self._primary_name, *self._companion_models.keys()] if self._models else [self._primary_name]
-        if len(active) > 1:
-            return f"dual_tfidf[{'+'.join(active)}]-source-calibrated"
-        name = active[0] if active else (self._runtime.get("winner_name", "tfidf_full") if self._runtime else "tfidf_full")
-        return f"{name}-source-calibrated"
+        return f"{PRIMARY_MODEL}-source-calibrated"
 
     def validate_model(self) -> ModelInfo:
         return self.get_model_info()
@@ -213,7 +134,7 @@ class PhishingAdapter:
                 "url_numeric": self._parser.url_features(url), "dom_available": False,
             }
             return record, "fallback", self._runtime["fallback_calibration"]
-        return record, "winner", self._primary_calibration
+        return record, "winner", self._runtime["winner_calibration"]
 
     @staticmethod
     def _feature_name(feature: str) -> str:
@@ -263,123 +184,26 @@ class PhishingAdapter:
             record, route, calibration = self._record(url, html)
             record["y"] = 0
 
-            if route == "fallback":
-                probability, threshold, classification, explanations, method = self._predict_single(
-                    self._models["fallback"], calibration, "tfidf_url", record
-                )
-                return NormalizedPrediction(
-                    status=PipelineStatus.COMPLETED,
-                    classification=classification,
-                    score=round(probability * 100.0, 2),
-                    score_type=ScoreType.CALIBRATED_PROBABILITY,
-                    processing_time_ms=round((time.perf_counter() - started) * 1000, 1),
-                    explanation=explanations,
-                    explanation_method=method,
-                    metadata={
-                        "model_version": info.version,
-                        "model_kind": self._runtime["fallback"].get("path", "").rsplit("/", 1)[-1].removesuffix(".joblib"),
-                        "threshold": threshold,
-                        "route": "url_fallback",
-                        "html_status": "missing_or_unusable_html",
-                        "probability_scope": "calibrated_to_source_cohort_not_real_traffic_prevalence",
-                        "dataset_id": self._runtime.get("dataset_id"),
-                    },
-                )
-
-            models_to_run: list[tuple[str, object, dict]] = [
-                (self._primary_name, self._models["winner"], calibration),
-                *[(name, pair[0], pair[1]) for name, pair in self._companion_models.items()],
-            ]
-            per_model_outputs: list[dict] = []
-            best_probability = -1.0
-            best_explanations: list[dict] = []
-            best_method = "exact linear raw-logit contributions"
-
-            for model_name, model_obj, model_calibration in models_to_run:
-                t_model = time.perf_counter()
-                prob, threshold, classification, explanations, method = self._predict_single(
-                    model_obj, model_calibration, model_name, record
-                )
-                elapsed_ms = round((time.perf_counter() - t_model) * 1000, 1)
-                per_model_outputs.append({
-                    "name": model_name,
-                    "probability": prob,
-                    "score": round(prob * 100.0, 2),
-                    "threshold": threshold,
-                    "classification": classification,
-                    "explanations": explanations,
-                    "method": method,
-                    "processing_time_ms": elapsed_ms,
-                })
-                if prob > best_probability:
-                    best_probability = prob
-                    best_explanations = explanations
-                    best_method = method
-
-            if len(per_model_outputs) == 1:
-                only = per_model_outputs[0]
-                return NormalizedPrediction(
-                    status=PipelineStatus.COMPLETED,
-                    classification=only["classification"],
-                    score=only["score"],
-                    score_type=ScoreType.CALIBRATED_PROBABILITY,
-                    processing_time_ms=round((time.perf_counter() - started) * 1000, 1),
-                    explanation=only["explanations"],
-                    explanation_method=only["method"],
-                    metadata={
-                        "model_version": info.version,
-                        "model_kind": self._primary_spec.get("path", "").rsplit("/", 1)[-1].removesuffix(".joblib"),
-                        "threshold": only["threshold"],
-                        "route": only["name"],
-                        "html_status": "html_available",
-                        "dual_tfidf": {
-                            "enabled": self.dual_tfidf,
-                            "active_models": [only["name"]],
-                            "missing_optional_models": self._missing_companions,
-                        },
-                        "probability_scope": "calibrated_to_source_cohort_not_real_traffic_prevalence",
-                        "dataset_id": self._runtime.get("dataset_id"),
-                    },
-                )
-
-            model_predictions = [
-                ModelPrediction(
-                    model_name=item["name"],
-                    status=PipelineStatus.COMPLETED,
-                    classification=item["classification"],
-                    score=item["score"],
-                    score_type=ScoreType.CALIBRATED_PROBABILITY,
-                    model_version=f"{item['name']}-source-calibrated",
-                    processing_time_ms=item["processing_time_ms"],
-                ).model_dump(mode="json")
-                for item in per_model_outputs
-            ]
-            flagged_models = [item["name"] for item in per_model_outputs if item["classification"] == "PHISHING"]
-            final_class = "PHISHING" if flagged_models else "LEGITIMATE"
-            active_names = [item["name"] for item in per_model_outputs]
+            is_fallback = route == "fallback"
+            model_name = FALLBACK_MODEL if is_fallback else PRIMARY_MODEL
+            probability, threshold, classification, explanations, method = self._predict_single(
+                self._models[route], calibration, model_name, record
+            )
             return NormalizedPrediction(
                 status=PipelineStatus.COMPLETED,
-                classification=final_class,
-                score=round(max(item["score"] for item in per_model_outputs), 2),
-                score_type=ScoreType.MODEL_SCORE_UNCALIBRATED,
+                classification=classification,
+                score=round(probability * 100.0, 2),
+                score_type=ScoreType.CALIBRATED_PROBABILITY,
                 processing_time_ms=round((time.perf_counter() - started) * 1000, 1),
-                explanation=best_explanations,
-                explanation_method=best_method,
+                explanation=explanations,
+                explanation_method=method,
                 metadata={
                     "model_version": info.version,
-                    "model_kind": "dual_tfidf",
-                    "route": f"dual_tfidf[{', '.join(active_names)}]",
-                    "html_status": "html_available",
-                    "model_predictions": model_predictions,
-                    "dual_tfidf": {
-                        "enabled": True,
-                        "active_models": active_names,
-                        "flagged_models": flagged_models,
-                        "aggregation": "calibrated_threshold_or_max_score",
-                        "thresholds": {item["name"]: item["threshold"] for item in per_model_outputs},
-                        "missing_optional_models": self._missing_companions,
-                    },
-                    "probability_scope": "individual_models_calibrated_to_source_cohort_aggregate_uncalibrated",
+                    "model_kind": model_name,
+                    "threshold": threshold,
+                    "route": "url_fallback" if is_fallback else model_name,
+                    "html_status": "missing_or_unusable_html" if is_fallback else "html_available",
+                    "probability_scope": "calibrated_to_source_cohort_not_real_traffic_prevalence",
                     "dataset_id": self._runtime.get("dataset_id"),
                 },
             )

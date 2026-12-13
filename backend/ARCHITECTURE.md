@@ -49,8 +49,8 @@ Popup có thể bị đóng khi người dùng chuyển tiêu điểm. Vì vậy
 
 Extension gửi URL đã lọc cùng HTML snapshot tối đa 1 MB và các thống kê DOM. Snapshot bỏ script, thuộc tính sự kiện và giá trị input/textarea/select. Backend không truy cập URL và không thực thi JavaScript. Parser trong bundle tạo record theo đúng cấu hình training.
 
-- HTML sử dụng được: `tfidf_full.joblib`, calibrator và threshold `0.7213946910323263`.
-- HTML thiếu hoặc không dùng được: `tfidf_url.joblib`, calibrator và threshold `0.8434556234776395`.
+- HTML sử dụng được chạy `tfidf_full_vn_6x.joblib` với ngưỡng `0.8480659565254677`.
+- HTML thiếu hoặc không dùng được chạy `tfidf_url.joblib` với ngưỡng `0.9065823486702311`.
 - Calibration được khớp theo cohort nguồn của bundle; không đại diện cho prevalence trên lưu lượng web.
 - Giải thích là đóng góp tuyến tính ở thang logit thô. Đây không phải xác suất độc lập của từng feature.
 

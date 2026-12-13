@@ -6,6 +6,7 @@ do not measure classification accuracy or validate the model decision threshold.
 from __future__ import annotations
 
 import math
+import sys
 import unittest
 from pathlib import Path
 
@@ -61,6 +62,33 @@ class PhishingBundleArtifactTests(unittest.TestCase):
             self.assertTrue(math.isfinite(prediction.score))
             self.assertGreaterEqual(prediction.score, 0.0)
             self.assertLessEqual(prediction.score, 100.0)
+
+
+class Dinov2CheckpointArtifactTests(unittest.TestCase):
+    def test_selected_dinov2_checkpoint_loads_infers_and_generates_gradcam(self):
+        import os
+        import tempfile
+
+        os.environ.setdefault("KERAS_HOME", str(Path(tempfile.gettempdir()) / "keras_test_home"))
+        if str(REPOSITORY_ROOT) not in sys.path:
+            sys.path.insert(0, str(REPOSITORY_ROOT))
+        from services.model_adapters.dinov2 import Dinov2Adapter
+
+        adapter = Dinov2Adapter()
+        info = adapter.load_model()
+        self.assertTrue(info.loaded, info.error)
+        self.assertEqual(info.model_details[0].get("gradcam"), "DCT-8 feature map 12x12")
+
+        sample = np.full((1, 380, 380, 3), 128.0, dtype=np.float32)
+        output = adapter._keras_model(sample, training=False)
+        probability = adapter._probability(output)
+        self.assertTrue(math.isfinite(probability))
+        self.assertGreaterEqual(probability, 0.0)
+        self.assertLessEqual(probability, 1.0)
+
+        overlay = adapter._gradcam(adapter._keras_model, sample)
+        self.assertIsNotNone(overlay)
+        self.assertTrue(overlay.startswith("data:image/"))
 
 
 if __name__ == "__main__":

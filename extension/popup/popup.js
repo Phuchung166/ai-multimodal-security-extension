@@ -251,7 +251,7 @@ const ApiService = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mode }),
-      signal: combineRequestTimeout(signal),
+      signal: combineRequestTimeout(signal, 180000),
     });
     const body = await res.json();
     if (!res.ok) {
@@ -281,7 +281,7 @@ const ApiService = {
         url: safePage.url, media: mediaItems,
         detector_model: State.settings.deepfakeDetector || undefined,
       }),
-      signal: combineRequestTimeout(signal),
+      signal: combineRequestTimeout(signal, 180000),
     });
     const payload = await res.json();
     if (!res.ok) {
@@ -300,7 +300,7 @@ const ApiService = {
       body: JSON.stringify({
         url: safePage.url, detector_model: State.settings.deepfakeDetector || undefined, ...payload,
       }),
-      signal: combineRequestTimeout(signal),
+      signal: combineRequestTimeout(signal, 180000),
     });
     const body = await res.json();
     if (!res.ok) {
@@ -363,8 +363,8 @@ const ApiService = {
   },
 };
 
-function combineRequestTimeout(signal) {
-  const timeout = AbortSignal.timeout(65000);
+function combineRequestTimeout(signal, timeoutMs = 65000) {
+  const timeout = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 

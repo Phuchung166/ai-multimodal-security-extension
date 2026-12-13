@@ -20,7 +20,7 @@ Giải thích model trả đóng góp tuyến tính ở thang logit thô. Đây 
 
 ## Cấu hình và kiểm tra
 
-`backend/.env.example` trỏ `PHISHING_MODEL_DIR=../modulePhishing` và adapter `services.model_adapters.phishing:PhishingAdapter`. Sau khi khởi động FastAPI, gọi `GET /health` để xác nhận adapter đã nạp. Thiếu bundle hoặc checksum không khớp sẽ trả trạng thái cấu hình/lỗi thay vì nhãn website.
+`backend/.env.example` đặt `PHISHING_MODEL_DIR=../modulePhishing`. Backend đăng ký trực tiếp `services.model_adapters.phishing:PhishingAdapter` cho hai tuyến trên. Sau khi khởi động FastAPI, gọi `GET /health` để xác nhận adapter đã nạp. Thiếu bundle hoặc checksum không khớp sẽ trả trạng thái cấu hình/lỗi thay vì nhãn website.
 
 Đầu ra nhánh phishing chưa được kết hợp thành điểm chung với Deepfake. Giữ `FUSION_STRATEGY=disabled` tới khi có dữ liệu ghép cặp và hiệu chuẩn phù hợp.
 

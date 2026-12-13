@@ -8,7 +8,7 @@ Tài liệu này mô tả trạng thái mã nguồn và model hiện có trong r
 |---|---|---|
 | Deepfake | DINOv2 ViT-B/14 + block-DCT đa tỉ lệ (8, 16); checkpoint Keras nhận crop RGB 380 × 380 và trả đầu ra `fused` | Điểm chưa hiệu chuẩn cho dữ liệu web. Validation AUC trong gói checkpoint không thay thế test độc lập. Xception + block-DCT DeepFakeFusion-399K và đường ONNX vẫn được giữ làm phương án đối chiếu. |
 | Phát hiện mặt | YuNet ONNX Runtime Web sàng lọc frame video ở client; RetinaFace ONNX Runtime chấm riêng tối đa 10 mặt có hộp phát hiện lớn nhất trong ảnh/frame và tạo crop với margin 30% | Điểm ảnh lấy điểm cao nhất trong các mặt đã chấm. Trên 10 mặt thì mặt nhỏ hơn có thể bị bỏ qua; ảnh đám đông chưa được đánh giá. Thời gian dưới 25 ms/frame là mục tiêu, chưa phải kết quả đo. Ảnh tĩnh hiện đi thẳng tới backend. |
-| Phishing | `tfidf_full.joblib`; `tfidf_url.joblib` làm dự phòng khi thiếu HTML; heuristic đối chiếu chính xác với snapshot OpenPhish Community còn mới | Điểm heuristic tách khỏi model. Feed cũ hơn 36 giờ bị bỏ qua; không match không đồng nghĩa an toàn. Xác suất model gắn với cohort nguồn của bundle. |
+| Phishing | `tfidf_full_vn_6x.joblib` cho URL và HTML; `tfidf_url.joblib` khi HTML thiếu hoặc không dùng được; heuristic đối chiếu chính xác với snapshot OpenPhish Community còn mới | Điểm heuristic tách khỏi model. Feed cũ hơn 36 giờ bị bỏ qua; không match không đồng nghĩa an toàn. Xác suất model gắn với cohort nguồn của bundle. |
 | XAI | Grad-CAM trên feature map DCT-8 12 × 12 cho từng mặt; giải thích đặc trưng Phishing từ bundle | Grad-CAM và giải thích đặc trưng mô tả vùng/tín hiệu ảnh hưởng tới điểm model, không chứng minh quan hệ nhân quả. `MOCK` là trạng thái giả lập riêng. |
 | Hợp nhất bằng chứng Deepfake–Phishing | Đồ thị DOM theo từng ảnh: cờ hai nhánh + CTA nhạy cảm + liên hệ ảnh–CTA; mức `STRONG/MODERATE/WEAK/NONE`, trả căn cứ và quyết định phân loại | Đã nối vào `POST /api/v1/fusion/analyze`; là luật cấu trúc, không phải xác suất hay xác minh ngữ nghĩa. Chưa có benchmark ghép cặp đã adjudicate để báo metric. |
 | Điểm rủi ro chung | Không được tạo. Hai nhánh giữ nguyên điểm và nhãn riêng. | Không có phép cộng/hiệu chuẩn điểm Deepfake và Phishing trong runtime. |
@@ -40,13 +40,13 @@ moduleDeepfake/weights/deepfakefusion_399k_metrics.json
 moduleDeepfake/frequency_model.py
 modulePhishing/bundle/runtime.json
 modulePhishing/bundle/manifest.json
-modulePhishing/bundle/models/tfidf_full.joblib
+modulePhishing/bundle/models/tfidf_full_vn_6x.joblib
 modulePhishing/bundle/models/tfidf_url.joblib
 ```
 
 Checkpoint DINOv2 hiện được trích từ `results (1).zip`; provenance ghi nhận validation ROC-AUC 0,981596 ở epoch 3. Đây là số liệu validation của thí nghiệm, không phải kết quả test độc lập. Hash và thông tin lần chạy nằm trong `moduleDeepfake/weights/dinov2_frequency_selected.json`. Checkpoint Xception + DCT DeepFakeFusion-399K vẫn có thể chọn làm phương án đối chiếu; số validation cũ của model này không đại diện cho DINOv2.
 
-Checkpoint rollback được trích từ `archive.zip`, dung lượng 87.356.952 byte, SHA-256 `28201f584e5c14ae386b0d5cb40678e4765cc54deed8759b97ab1422ac9d1171`. Metadata cũ ghi epoch được chọn là 8 và ROC-AUC validation video-level là 0,874744. Cả hai checkpoint có thể được chọn qua `ACTIVE_MODEL`; ONNX của mỗi bản phải tương ứng với đúng H5. Model phishing có ngưỡng từ runtime bundle: 0,7213947 cho `tfidf_full` và 0,8434556 cho đường URL dự phòng; các giá trị này gắn với calibration của bundle.
+Checkpoint rollback được trích từ `archive.zip`, dung lượng 87.356.952 byte, SHA-256 `28201f584e5c14ae386b0d5cb40678e4765cc54deed8759b97ab1422ac9d1171`. Metadata cũ ghi epoch được chọn là 8 và ROC-AUC validation video-level là 0,874744. Cả hai checkpoint có thể được chọn qua `ACTIVE_MODEL`; ONNX của mỗi bản phải tương ứng với đúng H5. Runtime bundle đặt ngưỡng 0,8480660 cho `tfidf_full_vn_6x` và 0,9065823 cho `tfidf_url`, theo hiệu chuẩn của từng mô hình.
 
 Một smoke test trực tiếp với HTML rút gọn “Example Domain” cho đầu ra `PHISHING` 93,73/100. Vì fixture chỉ là HTML tối giản, đây là cảnh báo cần rà lại bằng snapshot đầy đủ và tập trang lành tính có nhãn, không phải ước lượng false-positive rate. Các model, joblib, feed URL và ONNX runtime đang bị `.gitignore` loại khỏi Git; cần khôi phục artifact theo đúng đường dẫn trước khi chạy trên checkout sạch. Feed có thể tải lại bằng `backend/scripts/update_phishing_feed.py`; feed quá hạn sẽ không tham gia heuristic.
 

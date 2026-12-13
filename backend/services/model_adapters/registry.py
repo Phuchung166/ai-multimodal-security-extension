@@ -79,9 +79,9 @@ def get_configured_deepfake_detector_names() -> list[str]:
 
 @lru_cache(maxsize=1)
 def get_phishing_adapter():
-    from config import get_settings
-    settings = get_settings()
-    return _branch_adapter("phishing", settings.phishing_models, settings.phishing_adapter)
+    from services.model_adapters.phishing import PhishingAdapter
+
+    return PhishingAdapter()
 
 
 def reset_adapters() -> None:

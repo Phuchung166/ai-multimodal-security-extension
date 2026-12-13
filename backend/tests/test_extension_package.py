@@ -204,6 +204,57 @@ assert.equal(sentMessages.at(-1).payload.payload.level, 'danger');
         self.assertIn("!rawSemantic.closest('nav')", src)
         self.assertIn("isMeaningfulAltText", src)
 
+    def test_remote_confirmation_background_scan_and_scanner_contract(self):
+        popup_src = (EXTENSION_ROOT / "popup" / "popup.js").read_text(encoding="utf-8")
+        sw_src = (EXTENSION_ROOT / "background" / "service_worker.js").read_text(encoding="utf-8")
+        self.assertIn("const MAX_VIDEO_SECONDS = 120;", popup_src)
+        self.assertIn("openPersistentMediaScanner", popup_src)
+        self.assertIn("handleBackgroundScan", sw_src)
+
+        script = r"""
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert/strict');
+const extRoot = process.argv[1];
+const popupCode = fs.readFileSync(path.join(extRoot, 'popup', 'popup.js'), 'utf8');
+let confirmResult = false;
+const context = {
+  console, URL, Set, Map, Date, Math, Promise, Array, Object, Number, String, Boolean, JSON,
+  setTimeout: () => 0, clearTimeout: () => {},
+  chrome: {
+    runtime: { sendMessage: async () => ({ ok: true }), onMessage: { addListener: () => {} } },
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} }, onChanged: { addListener: () => {} } },
+    tabs: { query: async () => [], sendMessage: async () => ({}) },
+  },
+  document: {
+    addEventListener: () => {}, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null,
+  },
+  window: {
+    addEventListener: () => {}, location: { search: '' },
+    confirm: () => context.__confirmResult,
+  },
+  URLSearchParams,
+};
+vm.runInNewContext(popupCode + `
+  State.settings.apiEndpoint = 'https://remote.example.test';
+  __confirmResult = false;
+  if (confirmRemotePageSubmission(false) !== false) throw new Error('Expected false for remote page');
+  if (confirmRemoteMediaSubmission('ảnh') !== false) throw new Error('Expected false for remote media');
+  __confirmResult = true;
+  if (confirmRemotePageSubmission(true) !== true) throw new Error('Expected true when user confirms');
+  State.settings.apiEndpoint = 'http://localhost:8000';
+  __confirmResult = false;
+  if (confirmRemotePageSubmission(false) !== true) throw new Error('Expected true for localhost');
+`, context);
+"""
+        result = subprocess.run(
+            ["node", "-e", script, str(EXTENSION_ROOT)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, f"stdout={result.stdout}\nstderr={result.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()
