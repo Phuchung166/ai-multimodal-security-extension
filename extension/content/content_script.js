@@ -523,6 +523,7 @@ function renderFloatingWarningBanner(payload = {}) {
   const style = document.createElement('style');
   style.textContent = `
     .card {
+      box-sizing: border-box;
       font-family: Inter, "Segoe UI", system-ui, sans-serif;
       background: ${palette.bg};
       color: ${palette.fg};
@@ -535,6 +536,14 @@ function renderFloatingWarningBanner(payload = {}) {
       flex-direction: column;
       gap: 8px;
       line-height: 1.45;
+      animation: trustlensSlideIn 0.22s ease-out;
+    }
+    @keyframes trustlensSlideIn {
+      from { opacity: 0; transform: translateY(-8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card { animation: none; }
     }
     .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
@@ -552,7 +561,13 @@ function renderFloatingWarningBanner(payload = {}) {
     .close-btn:hover { background: ${palette.closeHover}; }
     .meta { font-size: 11px; color: ${palette.metaFg}; font-weight: 600; word-break: break-word; }
     .summary { font-size: 12px; color: ${palette.summaryFg}; margin: 0; }
-    .actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+    .trust-btn {
+      border: 1px solid ${palette.closeBorder}; background: #fff; color: ${palette.metaFg};
+      border-radius: 8px; padding: 6px 10px; font-size: 11px; font-weight: 600;
+      cursor: pointer;
+    }
+    .trust-btn:hover { background: ${palette.closeHover}; }
     .ack-btn {
       border: none; background: ${palette.accent}; color: #fff;
       border-radius: 8px; padding: 6px 12px; font-size: 11px; font-weight: 600;
@@ -599,12 +614,39 @@ function renderFloatingWarningBanner(payload = {}) {
 
   const actions = document.createElement('div');
   actions.className = 'actions';
+  const targetDomain = String(payload.domain || '').toLowerCase().trim();
+  if (targetDomain && typeof chrome !== 'undefined' && chrome.storage?.local) {
+    const trustBtn = document.createElement('button');
+    trustBtn.type = 'button';
+    trustBtn.className = 'trust-btn';
+    trustBtn.textContent = 'Bỏ qua trang này';
+    trustBtn.addEventListener('click', () => {
+      try {
+        chrome.storage.local.get('trustlens_allowlist', (res) => {
+          const prev = Array.isArray(res?.trustlens_allowlist) ? res.trustlens_allowlist : [];
+          const next = [targetDomain, ...prev.filter(d => String(d).toLowerCase() !== targetDomain)].slice(0, 50);
+          chrome.storage.local.set({ trustlens_allowlist: next }, removeFloatingWarningBanner);
+        });
+      } catch {
+        removeFloatingWarningBanner();
+      }
+    });
+    actions.appendChild(trustBtn);
+  }
   const ackBtn = document.createElement('button');
   ackBtn.type = 'button';
   ackBtn.className = 'ack-btn';
   ackBtn.textContent = 'Đã hiểu';
   ackBtn.addEventListener('click', removeFloatingWarningBanner);
   actions.appendChild(ackBtn);
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      removeFloatingWarningBanner();
+      document.removeEventListener('keydown', onKeyDown);
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
 
   card.append(head);
   if (parts.length) card.append(meta);

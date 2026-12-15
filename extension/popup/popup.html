@@ -21,8 +21,8 @@
           <path d="M14.2 13.9l2.4 2.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round" />
           <defs>
             <linearGradient id="shieldGrad" x1="3" y1="2" x2="21" y2="24" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#6366f1" />
-              <stop offset="1" stop-color="#8b5cf6" />
+              <stop stop-color="#167d70" />
+              <stop offset="1" stop-color="#256b87" />
             </linearGradient>
           </defs>
         </svg>
@@ -32,13 +32,30 @@
         <span class="logo-subtitle">Lướt web an tâm hơn</span>
       </div>
     </div>
-    <button class="icon-btn" id="settingsBtn" title="Cài đặt" aria-label="Mở cài đặt">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <circle cx="12" cy="12" r="3" />
-        <path
-          d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-      </svg>
-    </button>
+    <div class="header-actions">
+      <button type="button" class="icon-btn" id="themeToggleBtn" title="Chuyển giao diện Sáng / Tối" aria-label="Chuyển giao diện Sáng hoặc Tối">
+        <svg class="theme-icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+        </svg>
+        <svg class="theme-icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+      </button>
+      <button type="button" class="icon-btn" id="historyBtn" title="Lịch sử & Tên miền tin cậy" aria-label="Mở lịch sử quét và tên miền tin cậy">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="9" />
+          <polyline points="12 7 12 12 15.5 14" />
+        </svg>
+      </button>
+      <button type="button" class="icon-btn" id="settingsBtn" title="Cài đặt" aria-label="Mở cài đặt">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </button>
+    </div>
   </header>
 
   <!-- ===== MAIN VIEW ===== -->
@@ -66,6 +83,18 @@
       <div class="url-status" id="urlStatusDot" aria-hidden="true"></div>
     </div>
 
+    <!-- Backend Offline Alert -->
+    <div class="backend-alert" id="backendOfflineBanner" role="alert" hidden>
+      <div class="backend-alert-copy">
+        <strong>Chưa kết nối dịch vụ phân tích</strong>
+        <span>Kiểm tra máy chủ đang chạy hoặc chỉnh địa chỉ trong Cài đặt.</span>
+      </div>
+      <div class="backend-alert-actions">
+        <button type="button" class="backend-alert-btn" id="retryBackendBtn">Thử lại</button>
+        <button type="button" class="backend-alert-btn ghost" id="openSettingsFromBannerBtn">Cài đặt</button>
+      </div>
+    </div>
+
     <!-- ===== RISK CARD — Score Circle + Sub-scores ===== -->
     <div class="risk-card" id="riskCard">
       <div class="risk-inner">
@@ -79,8 +108,8 @@
               stroke-dasharray="238.76" stroke-dashoffset="238.76" id="ringFill" transform="rotate(-90 43 43)" />
             <defs>
               <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#6366f1" />
-                <stop offset="100%" stop-color="#8b5cf6" />
+                <stop offset="0%" stop-color="#167d70" />
+                <stop offset="100%" stop-color="#256b87" />
               </linearGradient>
               <linearGradient id="ringGradSafe" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stop-color="#10b981" />
@@ -112,8 +141,8 @@
             <div class="sub-score-row">
               <div class="sub-score-header">
                 <span class="sub-score-name">
-                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2.5"
-                    style="vertical-align:middle;margin-right:3px">
+                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#167d70" stroke-width="2.5"
+                    class="inline-sub-icon">
                     <path d="M23 7l-7 5 7 5V7z" />
                     <rect x="1" y="5" width="15" height="14" rx="2" />
                   </svg>
@@ -130,8 +159,8 @@
             <div class="sub-score-row">
               <div class="sub-score-header">
                 <span class="sub-score-name">
-                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.5"
-                    style="vertical-align:middle;margin-right:3px">
+                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2.5"
+                    class="inline-sub-icon">
                     <path
                       d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
                     <line x1="12" y1="9" x2="12" y2="13" />
@@ -147,6 +176,7 @@
             </div>
           </div>
 
+          <div class="score-type-tag" id="riskScoreTypeMeta" hidden></div>
           <p class="score-hint">Điểm giúp tham khảo, không phải lúc nào cũng là xác suất.</p>
 
           <!-- Status line -->
@@ -186,14 +216,21 @@
           </svg></span><span class="mode-copy"><strong>Ảnh/video</strong><small>Tìm dấu hiệu giả</small></span>
       </button>
     </div>
-    <button class="scan-btn" id="scanBtn">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-        <circle cx="12" cy="12" r="3" />
-      </svg>
-      <span>Quét toàn diện</span>
-      <div class="scan-pulse" id="scanPulse"></div>
-    </button>
+    <div class="scan-action-row">
+      <button class="scan-btn" id="scanBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        <span>Kiểm tra trang và media</span>
+        <div class="scan-pulse" id="scanPulse"></div>
+      </button>
+      <button type="button" class="scan-cancel-btn" id="cancelMainScanBtn" hidden>Hủy</button>
+    </div>
+    <div class="modules-disabled-banner" id="modulesDisabledBanner" hidden>
+      <span>Đã tắt cả hai mô-đun kiểm tra. Bật lại trong Cài đặt để quét.</span>
+      <button type="button" class="backend-alert-btn" id="openSettingsDisabledBtn">Mở Cài đặt</button>
+    </div>
 
     <!-- ===== MODULE CARDS ===== -->
     <div class="modules-grid">
@@ -334,6 +371,7 @@
         <div class="setting-item">
           <label class="setting-label" for="apiEndpoint">Địa chỉ dịch vụ phân tích</label>
           <input type="text" class="setting-input" id="apiEndpoint" placeholder="http://localhost:8000" />
+          <div class="setting-field-error" id="apiEndpointError" hidden></div>
         </div>
         <button class="test-conn-btn" id="testConnBtn">Kiểm tra kết nối</button>
         <div class="conn-result" id="connResult"></div>
@@ -342,11 +380,11 @@
       <div class="settings-section">
         <h3 class="settings-group-title">Tính năng kiểm tra</h3>
         <div class="setting-item detector-setting">
-          <label class="setting-label" for="deepfakeDetector">Model detector Deepfake</label>
+          <label class="setting-label" for="deepfakeDetector">Bộ phân tích ảnh & video</label>
           <select class="setting-select" id="deepfakeDetector">
-            <option value="">Kết nối dịch vụ để tải danh sách model</option>
+            <option value="">Kết nối dịch vụ để tải danh sách bộ phân tích</option>
           </select>
-          <small class="setting-help">Model được chọn áp dụng cho lượt quét ảnh và video tiếp theo.</small>
+          <small class="setting-help">Lựa chọn này được áp dụng cho lượt quét ảnh và video tiếp theo.</small>
         </div>
         <div class="toggle-item">
           <div class="toggle-info">
@@ -374,7 +412,7 @@
             <span class="toggle-desc">Tự chạy kiểm tra khi bạn mở một trang</span>
           </div>
           <label class="toggle-switch">
-            <input type="checkbox" id="toggleAutoScan" />
+            <input type="checkbox" id="toggleAutoScan" disabled aria-disabled="true" />
             <span class="toggle-slider"></span>
           </label>
           <span class="setting-unavailable">Sắp có</span>
@@ -393,12 +431,11 @@
 
       <div class="settings-section">
         <h3 class="settings-group-title">Ngưỡng cảnh báo</h3>
-        <p class="settings-help">Điều chỉnh mức điểm để hiển thị cảnh báo. Tùy chọn này áp dụng khi có điểm rủi ro phù
-          hợp.</p>
+        <p class="settings-help">Áp dụng cho điểm Trang web đã hiệu chuẩn (0–100). Điểm Ảnh & video hiện là điểm mô hình chưa hiệu chuẩn (không phải xác suất).</p>
         <div class="setting-item">
           <label class="setting-label">
-            Cảnh báo khi rủi ro ≥
-            <strong style="color:var(--indigo)"><span id="thresholdVal">70</span>%</strong>
+            Cảnh báo khi điểm ≥
+            <strong class="threshold-accent"><span id="thresholdVal">70</span> / 100</strong>
           </label>
           <input type="range" class="setting-range" id="riskThreshold" min="50" max="90" value="70" />
           <small class="threshold-hint" id="thresholdHint">Cân bằng (khuyên dùng)</small>
@@ -427,16 +464,30 @@
     </div>
   </div>
 
+  <!-- ===== HISTORY & ALLOWLIST VIEW ===== -->
+  <div id="historyView" class="detail-view" style="display:none">
+    <div class="detail-header">
+      <button type="button" class="back-btn" id="backFromHistory">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="15 18 9 12 15 6" />
+        </svg>
+        Quay lại
+      </button>
+      <h2 class="detail-title">Lịch sử & Tin cậy</h2>
+    </div>
+    <div class="detail-content" id="historyContent"></div>
+  </div>
+
   <!-- ===== HEATMAP ZOOM MODAL ===== -->
   <div id="heatmapModal" class="heatmap-modal" style="display:none" role="dialog" aria-modal="true"
-    aria-label="Chi tiết bản đồ Grad-CAM">
+    aria-label="Chi tiết vùng ảnh đáng chú ý">
     <div class="heatmap-modal-backdrop" id="heatmapModalBackdrop"></div>
     <div class="heatmap-modal-dialog">
       <div class="heatmap-modal-head">
-        <span class="heatmap-modal-title">Bản đồ vùng chú ý (Grad-CAM)</span>
+        <span class="heatmap-modal-title">Vùng ảnh đáng chú ý</span>
         <button type="button" class="icon-btn" id="closeHeatmapModal" aria-label="Đóng xem ảnh">✕</button>
       </div>
-      <img id="heatmapModalImg" alt="Bản đồ Grad-CAM phóng to" />
+      <img id="heatmapModalImg" alt="Vùng ảnh đáng chú ý phóng to" />
       <p class="heatmap-modal-caption" id="heatmapModalCaption"></p>
     </div>
   </div>
