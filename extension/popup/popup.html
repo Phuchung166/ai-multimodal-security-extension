@@ -100,7 +100,7 @@
       <div class="risk-inner">
 
         <!-- Left: Score Circle -->
-        <div class="risk-score-circle" id="riskCircle" role="img" aria-label="Điểm rủi ro tổng hợp trên 100">
+        <div class="risk-score-circle" id="riskCircle" role="img" aria-label="Tổng quan mức độ rủi ro">
           <!-- SVG ring sẽ inject qua JS -->
           <svg viewBox="0 0 86 86" id="ringsvg">
             <circle cx="43" cy="43" r="38" fill="none" stroke="#22223a" stroke-width="6" />
@@ -132,7 +132,7 @@
         <!-- Right: Labels + sub-score bars -->
         <div class="risk-info">
           <div class="risk-label-row">
-            <span class="risk-title">Mức độ rủi ro</span>
+            <span class="risk-title" id="riskTitle">Mức độ rủi ro</span>
             <span class="risk-badge" id="riskBadge" aria-live="polite">Chưa kiểm tra</span>
           </div>
 
@@ -153,6 +153,7 @@
               <div class="progress-bar">
                 <div class="progress-fill fill-safe" id="deepfakeSubBar" style="width:0%"></div>
               </div>
+              <small class="sub-score-type" id="deepfakeSubType" hidden></small>
             </div>
 
             <!-- Phishing sub-score -->
@@ -173,11 +174,13 @@
               <div class="progress-bar">
                 <div class="progress-fill fill-safe" id="phishingSubBar" style="width:0%"></div>
               </div>
+              <small class="sub-score-type" id="phishingSubType" hidden></small>
             </div>
           </div>
 
+          <div class="fusion-relation-pill" id="fusionRelationMeta" hidden></div>
           <div class="score-type-tag" id="riskScoreTypeMeta" hidden></div>
-          <p class="score-hint">Điểm giúp tham khảo, không phải lúc nào cũng là xác suất.</p>
+          <p class="score-hint" id="scoreHint" hidden></p>
 
           <!-- Status line -->
           <div class="risk-status-row">
@@ -431,7 +434,7 @@
 
       <div class="settings-section">
         <h3 class="settings-group-title">Ngưỡng cảnh báo</h3>
-        <p class="settings-help">Áp dụng cho điểm Trang web đã hiệu chuẩn (0–100). Điểm Ảnh & video hiện là điểm mô hình chưa hiệu chuẩn (không phải xác suất).</p>
+        <p class="settings-help">Ngưỡng này đặt ranh giới cảnh báo cao; mức “Cần chú ý” bắt đầu thấp hơn 20 điểm. Điểm ảnh/video là điểm mô hình tham khảo, không phải xác suất.</p>
         <div class="setting-item">
           <label class="setting-label">
             Cảnh báo khi điểm ≥
