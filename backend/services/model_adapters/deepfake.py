@@ -116,24 +116,62 @@ class DeepfakeAdapter:
 
     @staticmethod
     def _gradcam(model, model_input: np.ndarray) -> str | None:
-        """Make an overlay for the model's fused output and return a PNG data URL."""
+        """Make a fused-output Grad-CAM overlay and return a JPEG data URL.
+
+        Multi-branch graphs return several activation maps followed by a
+        pre-sigmoid target logit. Their maps are combined using their positive
+        Grad-CAM mass so the overlay reflects all supplied branches.
+        """
         try:
             import cv2
             import tensorflow as tf
             with tf.GradientTape() as tape:
-                activations, probability = model._gradcam_model(model_input, training=False)
-                objective = probability[:, 0]
+                outputs = model._gradcam_model(model_input, training=False)
+                if isinstance(outputs, (tuple, list)) and len(outputs) >= 4:
+                    activations = list(outputs[:-1])
+                    objective = tf.reduce_sum(tf.cast(outputs[-1], tf.float32))
+                else:
+                    activations = [outputs[0]]
+                    objective = tf.reduce_sum(tf.cast(outputs[1][:, 0], tf.float32))
             gradients = tape.gradient(objective, activations)
-            if gradients is None:
+            if not isinstance(gradients, (tuple, list)):
+                gradients = [gradients]
+
+            branch_maps: list[tuple[np.ndarray, float]] = []
+            for activation, gradient in zip(activations, gradients):
+                if gradient is None:
+                    continue
+                channel_weights = tf.reduce_mean(gradient, axis=(1, 2), keepdims=True)
+                cam = tf.nn.relu(tf.reduce_sum(activation * channel_weights, axis=-1))[0]
+                cam = np.asarray(cam.numpy(), dtype=np.float32)
+                mass = float(cam.sum())
+                if np.isfinite(mass) and mass > 1e-12:
+                    branch_maps.append((cam, mass))
+            if not branch_maps:
                 return None
-            weights = tf.reduce_mean(gradients, axis=(1, 2), keepdims=True)
-            heatmap = tf.nn.relu(tf.reduce_sum(activations * weights, axis=-1))[0]
-            maximum = tf.reduce_max(heatmap)
-            heatmap = tf.where(maximum > 0, heatmap / maximum, heatmap).numpy()
-            heatmap = cv2.resize(heatmap.astype(np.float32), (380, 380), interpolation=cv2.INTER_LINEAR)
-            color = cv2.applyColorMap(np.uint8(np.clip(heatmap, 0, 1) * 255), cv2.COLORMAP_JET)
+
+            total_mass = sum(mass for _, mass in branch_maps)
+            heatmap = np.zeros((380, 380), dtype=np.float32)
+            for cam, mass in branch_maps:
+                cam = cam / max(mass, 1e-12)
+                resized = cv2.resize(cam, (380, 380), interpolation=cv2.INTER_LINEAR)
+                heatmap += (mass / total_mass) * resized
+
+            positive = heatmap[heatmap > 0]
+            if positive.size == 0:
+                return None
+            lower = float(np.percentile(positive, 5))
+            upper = float(np.percentile(positive, 99))
+            if upper <= lower:
+                upper = float(positive.max())
+            if upper <= 0:
+                return None
+            heatmap = np.clip((heatmap - lower) / max(upper - lower, 1e-12), 0.0, 1.0)
+            color = cv2.applyColorMap(np.uint8(heatmap * 255), cv2.COLORMAP_JET)
             rgb = np.uint8(np.clip(model_input[0], 0, 255))
-            overlay = cv2.addWeighted(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), 0.58, color, 0.42, 0)
+            base = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR).astype(np.float32)
+            alpha = (0.48 * heatmap[..., np.newaxis]).astype(np.float32)
+            overlay = np.clip(base * (1.0 - alpha) + color.astype(np.float32) * alpha, 0, 255).astype(np.uint8)
             ok, encoded = cv2.imencode(".jpg", overlay, [cv2.IMWRITE_JPEG_QUALITY, 78])
             if not ok:
                 return None

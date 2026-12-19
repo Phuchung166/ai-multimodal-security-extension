@@ -63,7 +63,7 @@ class Dinov2Adapter(DeepfakeAdapter):
                 "selected_run": provenance.get("selected_run"),
                 "validation_roc_auc": provenance.get("validation_roc_auc"),
                 **self._threshold_details(),
-                "gradcam": "DCT-8 feature map 12x12" if gradcam_model is not None else "unavailable",
+                "gradcam": "DINOv2 patches 16x16 + DCT-8 12x12 + DCT-16 6x6" if gradcam_model is not None else "unavailable",
                 "gradcam_error": gradcam_error,
             }
             return ModelInfo(configured=True, loaded=True, version=self._version, model_details=[detail])
@@ -89,7 +89,7 @@ class Dinov2Adapter(DeepfakeAdapter):
                 "selected_run": self._dinov2_provenance.get("selected_run"),
                 "validation_roc_auc": self._dinov2_provenance.get("validation_roc_auc"),
                 **self._threshold_details(),
-                "gradcam": "DCT-8 feature map 12x12" if self._dinov2_gradcam_model is not None else "unavailable",
+                "gradcam": "DINOv2 patches 16x16 + DCT-8 12x12 + DCT-16 6x6" if self._dinov2_gradcam_model is not None else "unavailable",
             }
             return ModelInfo(configured=True, loaded=True, version=self._version, model_details=[detail])
         return self.load_model()
@@ -180,7 +180,7 @@ class Dinov2Adapter(DeepfakeAdapter):
             overlay = representative["artifacts"][0] if representative["artifacts"] else None
             evidence = [face_summary, verdict]
             if overlay:
-                evidence.append("Grad-CAM trên feature map DCT-8 đánh dấu vùng ảnh hưởng tương đối của nhánh tần số đến đầu ra hợp nhất.")
+                evidence.append("Grad-CAM đa nhánh kết hợp patch không gian DINOv2 với đặc trưng DCT-8 và DCT-16 theo đầu ra hợp nhất.")
             return NormalizedPrediction(
                 status=PipelineStatus.COMPLETED,
                 classification="DEEPFAKE" if is_flagged else "AUTHENTIC",
@@ -207,11 +207,11 @@ class Dinov2Adapter(DeepfakeAdapter):
                     "name": "DINOv2 + block-DCT" + (" + Grad-CAM" if overlay else ""),
                     "evidence": evidence,
                     "severity": "high" if is_flagged else "low",
-                    "method": "Grad-CAM trên feature map DCT-8 của model DINOv2 + block-DCT(8,16)" if overlay
+                    "method": "Grad-CAM đa nhánh trên DINOv2 + block-DCT(8,16)" if overlay
                               else "DINOv2 ViT-B/14 + block-DCT(8,16)",
                     "contribution_scale": "visualization_only" if overlay else None,
                 }],
-                explanation_method="Grad-CAM trên feature map DCT-8; score từ đầu ra fused của checkpoint DINOv2 + DCT.",
+                explanation_method="Grad-CAM đa nhánh trên patch DINOv2, DCT-8 và DCT-16 theo logit hợp nhất trước sigmoid.",
             )
         except Exception as error:
             return NormalizedPrediction(
