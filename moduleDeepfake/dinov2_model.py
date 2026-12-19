@@ -206,8 +206,84 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _build_connected_gradcam_graph(model, keras):
+    """Re-call the loaded top-level layers to expose connected branch maps.
+
+    In the saved Keras 3 graph, selecting the nested DINOv2 output directly
+    creates a model that builds successfully but raises ``KeyError`` at call
+    time. Re-calling the existing layers in topological order creates fresh,
+    connected graph nodes while reusing the checkpoint's exact layer weights.
+    """
+    def history_key(tensor):
+        history = tensor._keras_history
+        operation = getattr(history, "operation", history[0])
+        node_index = getattr(history, "node_index", history[1])
+        tensor_index = getattr(history, "tensor_index", history[2])
+        return operation.name, node_index, tensor_index
+
+    def unwrap_single(value):
+        if isinstance(value, (tuple, list)) and len(value) == 1:
+            return value[0]
+        return value
+
+    tensor_map = {}
+    by_layer_name = {}
+
+    def remap(value):
+        if hasattr(value, "_keras_history"):
+            key = history_key(value)
+            if key not in tensor_map:
+                raise KeyError(f"No rebuilt tensor is available for {key!r}.")
+            return tensor_map[key]
+        if isinstance(value, tuple):
+            return tuple(remap(item) for item in value)
+        if isinstance(value, list):
+            return [remap(item) for item in value]
+        if isinstance(value, dict):
+            return {key: remap(item) for key, item in value.items()}
+        return value
+
+    def record(original, rebuilt):
+        original = unwrap_single(original)
+        rebuilt = unwrap_single(rebuilt)
+        if hasattr(original, "_keras_history"):
+            tensor_map[history_key(original)] = rebuilt
+        elif isinstance(original, (tuple, list)) and isinstance(rebuilt, (tuple, list)):
+            for original_item, rebuilt_item in zip(original, rebuilt):
+                record(original_item, rebuilt_item)
+        elif isinstance(original, dict) and isinstance(rebuilt, dict):
+            for key in original:
+                record(original[key], rebuilt[key])
+
+    original_input = model.inputs[0]
+    gradcam_input = keras.Input(
+        shape=tuple(original_input.shape[1:]), dtype=original_input.dtype, name="gradcam_input"
+    )
+    tensor_map[history_key(original_input)] = gradcam_input
+
+    for layer in model.layers:
+        if isinstance(layer, keras.layers.InputLayer):
+            continue
+        if not layer._inbound_nodes:
+            continue
+        node = layer._inbound_nodes[0]
+        rebuilt = layer(*remap(node.arguments.args), **remap(node.arguments.kwargs))
+        record(node.output_tensors, rebuilt)
+        by_layer_name[layer.name] = rebuilt
+
+    required = ("dinov2", "dct8_context", "dct16_context", "fused_logit")
+    missing = [name for name in required if name not in by_layer_name]
+    if missing:
+        raise ValueError(f"Grad-CAM graph is missing model layers: {missing!r}")
+    return keras.Model(
+        gradcam_input,
+        [by_layer_name[name] for name in required],
+        name="dinov2_dct_multibranch_gradcam",
+    )
+
+
 def load_dinov2_checkpoint(path: str | Path):
-    """Load the trained model and build Grad-CAM for its frequency feature map."""
+    """Load the trained model and build a multi-branch Grad-CAM graph."""
     checkpoint = Path(path).expanduser().resolve()
     if not checkpoint.is_file():
         raise FileNotFoundError(f"DINOv2 checkpoint not found: {checkpoint}")
@@ -254,13 +330,7 @@ def load_dinov2_checkpoint(path: str | Path):
     gradcam_model = None
     gradcam_error = None
     try:
-        # The serialized DINOv2 nested Functional runs in the full graph but
-        # cannot be safely detached as a standalone Keras submodel in this
-        # checkpoint. The frequency branch exposes a connected 12x12 map and
-        # contributes directly to the same fused output, so use that for Grad-CAM.
-        frequency_map = model.get_layer("dct8_context").output
-        fused_output = model.get_layer("fused").output
-        gradcam_model = keras.Model(model.inputs, [frequency_map, fused_output], name="dct_frequency_gradcam")
+        gradcam_model = _build_connected_gradcam_graph(model, keras)
     except Exception as error:
         gradcam_error = str(error)[:220]
     return model, gradcam_model, provenance, gradcam_error
