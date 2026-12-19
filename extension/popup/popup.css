@@ -465,7 +465,13 @@ html[data-theme="dark"] .fusion-relation-pill.danger { background: rgba(244, 63,
 .xai-source-prefix { font-weight: 500; color: var(--text-muted); }
 .xai-tag { flex-shrink: 0; font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 999px; white-space: nowrap; }
 .xai-tag-risk { background: #fff0f1; color: #9b3440; border: 1px solid #edc4c8; }
+.xai-tag-risk.strength-strong { background: #dc2626; color: #ffffff; border-color: #b91c1c; }
+.xai-tag-risk.strength-medium { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+.xai-tag-risk.strength-low { background: #fff5f5; color: #9b3440; border-color: #f0d0d4; }
 .xai-tag-safe { background: #e6f5ec; color: #176d50; border: 1px solid #c1e4d1; }
+.xai-tag-safe.strength-strong { background: #059669; color: #ffffff; border-color: #047857; }
+.xai-tag-safe.strength-medium { background: #d1fae5; color: #065f46; border-color: #6ee7b7; }
+.xai-tag-safe.strength-low { background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
 .xai-tag-rule { background: #fff4e2; color: #89500c; border: 1px solid #f0d7ac; }
 .xai-tag-info { background: #edf4f1; color: #36584f; border: 1px solid #d7e5df; }
 .xai-summary-note { font-size: 11px; color: #36584f; line-height: 1.45; padding-top: 2px; }
@@ -1573,8 +1579,14 @@ html[data-theme="dark"] .scanner-thumb { background: var(--bg-elevated); border-
 html[data-theme="dark"] .xai-tag-risk,
 html[data-theme="dark"] .dom-strength-pill.strong,
 html[data-theme="dark"] .scanner-frame-score.flagged { background: #38181f; color: #fb7185; border-color: #5e242f; }
+html[data-theme="dark"] .xai-tag-risk.strength-strong { background: #dc2626; color: #ffffff; border-color: #ef4444; }
+html[data-theme="dark"] .xai-tag-risk.strength-medium { background: #3b2a11; color: #fbbf24; border-color: #92400e; }
+html[data-theme="dark"] .xai-tag-risk.strength-low { background: #2a181c; color: #fda4af; border-color: #4c232b; }
 html[data-theme="dark"] .xai-tag-safe,
 html[data-theme="dark"] .scanner-frame-score { background: #133128; color: #34d399; border-color: #225444; }
+html[data-theme="dark"] .xai-tag-safe.strength-strong { background: #059669; color: #ffffff; border-color: #10b981; }
+html[data-theme="dark"] .xai-tag-safe.strength-medium { background: #133128; color: #34d399; border-color: #059669; }
+html[data-theme="dark"] .xai-tag-safe.strength-low { background: #10241e; color: #6ee7b7; border-color: #1d4437; }
 html[data-theme="dark"] .xai-tag-rule,
 html[data-theme="dark"] .dom-strength-pill.moderate { background: #332512; color: #fbbf24; border-color: #563e1a; }
 html[data-theme="dark"] .xai-tag-info,
