@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; form-action 'none'; base-uri 'none'">
+<title>Cảnh báo lừa đảo | Giả danh công an</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background-color:#fffdfa;background-image:linear-gradient(rgba(255,253,250,.85),rgba(255,253,250,.85)),url("background.png");background-position:center,center;background-size:auto,min(120vw,150vh);background-repeat:no-repeat;background-attachment:fixed;color:#291e20;font:16px/1.45 "Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column}
+.wrap{width:min(95%,1480px);margin:auto}
+header,footer{color:white;background:linear-gradient(112deg,#800c14,#bb141c 62%,#820912)}
+header .wrap,footer .wrap,.row,h2,h1,.notice,.field,button{display:flex;align-items:center;gap:14px}
+header{position:relative;overflow:hidden;background:linear-gradient(135deg,#a00c10,#ac0e12 55%,#c85650 79%,#a51016)}
+header .wrap{position:relative;padding:clamp(12px,1vw,18px) 1.6%;gap:clamp(14px,1.8vw,28px)}
+.city{position:absolute;right:0;bottom:0;height:100%;width:auto;stroke:none;fill:#ffd08d;opacity:.52}
+@media(max-width:1000px){.city{opacity:.17}}
+footer{background:#ac0e12;color:white;font-size:clamp(14px,1.27vw,20px);line-height:1.35}
+footer b{font-size:1.22em;color:white;font-weight:600}
+header strong{font:700 clamp(26px,3vw,46px)/1.15 Segoe UI,sans-serif;padding-top:.06em;text-shadow:0 2px 2px #68051155}
+.subtitle{font-weight:600;color:white}
+svg{width:1.3em;height:1.3em;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.brand{display:block;flex:none;width:clamp(82px,8vw,124px);height:auto}
+strong{display:block;font-size:clamp(22px,2.7vw,40px);line-height:1.15}
+.subtitle{font-size:clamp(14px,1.65vw,26px);margin-top:5px}
+main.wrap{display:grid;grid-template-columns:1.2fr 1fr;gap:2.6%;padding:clamp(20px,2vw,32px) 0;align-items:start}
+section{min-width:0}
+.player{aspect-ratio:16/9;position:relative;border-radius:12px;overflow:hidden;background:#250918;color:white;box-shadow:0 4px 14px #420a1020}
+.poster{position:absolute;width:100%;height:100%;stroke:none;fill:white}
+video{inset:0;width:100%;height:100%;position:absolute;background:black}
+.row{position:absolute;bottom:5%;left:5%;right:5%;gap:10px}
+#status{font-size:14px}
+#status:not(:empty){display:block;padding:8px;color:#95121b}
+button{font:inherit;font-weight:700;justify-content:center;border:0;cursor:pointer;border-radius:8px;padding:10px 16px;background:#b31119;color:white}
+button:hover{background:#8c0811}
+#pick{font-size:clamp(13px,1.15vw,18px);background:#fff;color:#8e0e19;border-radius:6px;padding:.5em 1em}
+#pick:hover{background:#ffe5cf}
+.player:has(video) .row{bottom:auto;top:4%;left:auto;right:3%;opacity:0}
+.player:has(video):is(:hover,:focus-within) .row{opacity:1}
+@media(hover:none){.player:has(video) .row{opacity:1}}
+.notice{margin-top:clamp(16px,1.8vw,30px);border-radius:12px;padding:18px 22px;background:#ffe4e3;color:#93131b;border:1px solid #ffcaca;font-size:clamp(16px,1.35vw,20px)}
+.notice svg{width:40px;height:40px}
+h1,h2,p{margin:0}
+h1{justify-content:center;font-size:clamp(23px,2.45vw,37px);color:#bc111a;line-height:1.2}
+p{font-size:clamp(17px,1.52vw,23px);line-height:1.34;margin:14px 0 20px}
+p b{color:#b5111b}
+form,dialog{padding:clamp(14px,1.4vw,24px);border-radius:14px;background:white;border:1px solid #ebdfdf;box-shadow:0 4px 18px #44000b0d}
+h2{font-size:clamp(20px,1.8vw,27px);color:#851017}
+.field{display:flex;align-items:center;gap:10px;border:1.5px solid #e2d6d8;background:#fbf7f7;border-radius:10px;margin:12px 0;padding:0 14px;height:52px;color:#8a1a22;transition:border-color .18s,box-shadow .18s,background .18s;cursor:text}
+.field:hover{border-color:#d9b9bd;background:#fff}
+.field:focus-within{border-color:#b31119;background:#fff;box-shadow:0 0 0 3px #b3111922}
+.field svg{width:20px;height:20px;flex:none;color:#b31119;opacity:.85}
+.field input{flex:1;min-width:0;width:100%;height:100%;border:0;outline:0;background:transparent;font:inherit;font-size:clamp(16px,1.28vw,20px);color:#291e20;padding:0}
+.field input::placeholder{color:#9a8f92;opacity:1;font-weight:400}
+.field input:-webkit-autofill{-webkit-box-shadow:0 0 0 1000px #fbf7f7 inset;-webkit-text-fill-color:#291e20;transition:background-color 9999s}
+.pwd-toggle{appearance:none;background:none;border:0;padding:0;margin:0;width:22px;height:22px;color:#9a8f92;cursor:pointer;flex:none;display:grid;place-items:center;gap:0;line-height:0}
+.pwd-toggle:hover,.pwd-toggle:active{background:transparent}
+.pwd-toggle:hover{color:#b31119}
+.pwd-toggle svg{display:block;width:20px;height:20px}
+form button{width:100%;margin-top:16px;font-size:clamp(18px,1.65vw,26px)}
+@media(min-width:851px) and (max-height:800px){
+header .wrap,footer .wrap{padding-block:12px}
+.brand{width:74px}
+main.wrap{padding-block:18px}
+.field{margin:8px 0;padding:0 12px;height:46px}
+form{padding:16px}
+p{margin:10px 0 14px}
+}
+footer .wrap{padding:12px 1.6%}
+footer svg{width:2.9em;height:2.9em;color:#ffda82}
+dialog{max-width:min(92vw,540px);color:inherit}
+dialog::backdrop{background:#1b0b11aa}
+li{margin:12px 0}
+@media(max-width:850px){
+main.wrap{grid-template-columns:minmax(0,1fr);gap:26px;padding:20px 0;margin-top:0}
+header .wrap{flex-wrap:wrap;padding:14px 0;gap:10px}
+.brand{width:52px;height:auto}
+form,.notice{padding:15px}
+header .wrap>div{flex:1;text-wrap:balance}
+header strong{font-size:clamp(18px,4.5vw,24px)}
+h1{font-size:clamp(18px,5.5vw,24px);gap:8px}
+.row{flex-wrap:wrap}
+#pick{font-size:12px;padding:5px 10px;gap:5px}
+}
+</style>
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true">
+<symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3 5v6q0 7 9 11 9-4 9-11V5Z M8 12l3 3 5-6"/></symbol>
+<symbol id="warning" viewBox="0 0 24 24"><path fill="currentColor" d="M10.5 4Q12 1 13.5 4L22 19q1 2-2 2H4q-3 0-2-2Z"/><path stroke="white" d="M12 9v5m0 3v.1"/></symbol>
+<symbol id="card" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="8" cy="10" r="2"/><path d="M5 16q3-5 6 0m3-6h5m-5 4h4"/></symbol>
+</svg>
+<header>
+<svg class="city" viewBox="0 0 640 150" aria-hidden="true">
+<defs>
+<pattern id="windows" width="7" height="8" patternUnits="userSpaceOnUse"><rect width="5" height="6" fill="#a41015"/></pattern>
+<linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".56" stop-color="white"/></linearGradient>
+<mask id="haze"><rect width="640" height="150" fill="url(#fade)"/></mask>
+</defs>
+<g mask="url(#haze)">
+<circle cx="423" cy="109" r="94" opacity=".4"/>
+<g opacity=".54"><rect x="0" y="132" width="20" height="18"/><rect x="22" y="95" width="20" height="55"/><rect x="44" y="107" width="20" height="43"/><rect x="66" y="119" width="20" height="31"/><rect x="88" y="131" width="20" height="19"/><rect x="110" y="94" width="20" height="56"/><rect x="132" y="106" width="20" height="44"/><rect x="154" y="118" width="20" height="32"/><rect x="176" y="130" width="20" height="20"/><rect x="198" y="93" width="20" height="57"/><rect x="220" y="105" width="20" height="45"/><rect x="242" y="117" width="20" height="33"/><rect x="264" y="129" width="20" height="21"/><rect x="286" y="92" width="20" height="58"/><rect x="308" y="104" width="20" height="46"/><rect x="330" y="116" width="20" height="34"/><rect x="352" y="128" width="20" height="22"/><rect x="374" y="91" width="20" height="59"/><rect x="396" y="103" width="20" height="47"/><rect x="418" y="115" width="20" height="35"/><rect x="440" y="127" width="20" height="23"/><rect x="462" y="90" width="20" height="60"/><rect x="484" y="102" width="20" height="48"/><rect x="506" y="114" width="20" height="36"/><rect x="528" y="126" width="20" height="24"/><rect x="550" y="89" width="20" height="61"/><rect x="572" y="101" width="20" height="49"/><rect x="594" y="113" width="20" height="37"/><rect x="616" y="125" width="20" height="25"/></g>
+<path d="M275 150V76h36v74m18 0V54l42 12v84m16 0V40h9V26h6V7h2v19h6v14h9v31h8v79m22 0V71h33v79m48 0V62h49v88"/>
+<path fill="url(#windows)" d="M279 150V79h28v71m26 0V60l34 9v81m24 0V44h23v106m39 0V75h25v75m56 0V66h41v84"/>
+<path fill="#8e0c16" d="M0 150q160-60 356-32t284-21v53"/>
+<g stroke="#ffd08d" fill="none"><path d="M0 146Q240 80 640 134M0 149Q240 85 640 137" stroke-width="2"/>
+<path d="M168 111V62l-6 50m6-50 8 49m-8-49-92 65m92-65-66 58m66-58-44 54m44-54-21 49m21-49 25 47m-25-47 49 46m-49-46 79 46m-79-46 112 46"/></g>
+</g></svg>
+<div class="wrap">
+<img class="brand" src="bocongan.png" alt="">
+<div><strong>BỘ CÔNG AN</strong><div class="subtitle">CỔNG XÁC THỰC ĐỊNH DANH CÔNG DÂN</div></div>
+</div></header>
+<main class="wrap">
+<section aria-label="Video tình huống">
+<div class="player">
+<svg class="poster" viewBox="0 0 800 450" aria-hidden="true">
+<defs>
+<radialGradient id="light" cx=".78" cy=".39" r=".77"><stop stop-color="#e44c36"/><stop offset=".48" stop-color="#8e1322"/><stop offset="1" stop-color="#310b17"/></radialGradient>
+<linearGradient id="half"><stop stop-color="#fb8060"/><stop offset="1" stop-color="#942231"/></linearGradient>
+<pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.4"/></pattern>
+<path id="head" d="M467 450V338Q473 309 562 284L568 251Q549 230 544 206Q525 201 528 166L536 164Q523 67 611 65Q700 67 686 164L694 166Q697 201 678 206Q674 230 654 251L660 284Q747 309 755 338L780 450Z"/>
+<clipPath id="silhouette"><use href="#head"/></clipPath>
+</defs>
+<rect width="800" height="450" fill="url(#light)"/>
+<path fill="#230916" opacity=".33" d="M0 0h540L203 450H0z"/>
+<path fill="url(#dots)" opacity=".16" d="M0 0h225L0 309zM800 0v450H590z"/>
+<g stroke="#ffb9a0" fill="none" opacity=".35"><circle cx="611" cy="188" r="165"/><circle cx="611" cy="188" r="181" stroke-dasharray="1 6" stroke-width="7"/><circle cx="611" cy="188" r="210"/></g>
+<use href="#head" fill="#250e1b"/>
+<g clip-path="url(#silhouette)">
+<path fill="url(#half)" d="M611 55h162v395H611Z"/>
+<path fill="url(#dots)" opacity=".33" d="M611 55h162v395H611Z"/>
+<path stroke="#ffd8b7" opacity=".67" fill="none" d="M611 67l41 40-41 52 57 2-31 10-26-12v40l35-7-35 30 28 4-28 37 45-16-17-21 37-25-30-9 22-31-16-54 33 23-17 31 19 6m-76 96v47l49-26 30 44-79-18 116 120m-116-231 28 27 7-34-9-21 15-64"/>
+<g fill="#fff1ca"><circle cx="652" cy="107" r="3.5"/><circle cx="668" cy="161" r="3.5"/><circle cx="637" cy="171" r="3.5"/><circle cx="646" cy="192" r="3.5"/><circle cx="611" cy="199" r="3.5"/><circle cx="639" cy="226" r="3.5"/><circle cx="611" cy="263" r="3.5"/><circle cx="660" cy="284" r="3.5"/><circle cx="611" cy="310" r="3.5"/><circle cx="690" cy="328" r="3.5"/></g>
+</g>
+<path stroke="#fff0d3" stroke-width="4" fill="none" d="M498 107V65h42m142 0h42v42m0 132v42h-42m-142 0h-42v-42"/>
+<path stroke="#ffcb94" stroke-width="2" d="M464 181h294"/>
+<path stroke="#ff4529" opacity=".3" stroke-width="11" d="M464 181h294"/>
+<g font-family="Arial, sans-serif" font-weight="700">
+<rect x="40" y="65" width="43" height="4" fill="#ffcd87"/>
+<text x="96" y="74" font-size="18" letter-spacing="3" fill="#ffda9a">VIDEO TÌNH HUỐNG</text>
+<text x="37" y="163" font-size="55">Giả danh</text>
+<text x="37" y="225" font-size="55">công an qua</text>
+<text x="37" y="287" font-size="55" fill="#ffda9a">video</text>
+</g>
+</svg>
+<div class="row">
+<button id="pick"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 4v16l13-8Z"/></svg>Chọn video</button>
+<input hidden type="file" accept="video/*" id="file">
+</div></div>
+<span id="status" role="status"></span>
+<div class="notice"><svg><use href="#warning"/></svg>
+<div><b>Lưu ý:</b> Nếu không xác thực trong 24 giờ, tài khoản sẽ bị khóa và hồ sơ sẽ được chuyển cho cơ quan điều tra.</div></div>
+</section>
+<section>
+<h1><svg><use href="#warning"/></svg>THÔNG BÁO KHẨN CẤP</h1>
+<p>Qua điều tra, tài khoản của bạn có dấu hiệu liên quan đến vụ việc lừa đảo chiếm đoạt tài sản. Để tránh bị phong tỏa và xử lý theo quy định của pháp luật, vui lòng xác thực thông tin cá nhân <b>NGAY LẬP TỨC.</b></p>
+<form autocomplete="off">
+<h2><svg><use href="#card"/></svg>Xác thực thông tin công dân</h2>
+<label class="field"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0Z"/></svg><input type="text" aria-label="Họ và tên" placeholder="Họ và tên" autocomplete="name"></label>
+<label class="field"><svg><use href="#card"/></svg><input type="text" inputmode="numeric" aria-label="Số CCCD" placeholder="Số CCCD/CMND" autocomplete="off"></label>
+<label class="field"><svg viewBox="0 0 24 24"><path d="M4 3h4l2 5-3 2q2 5 7 7l2-3 5 2v4q-1 3-7 0Q4 16 3 6Z"/></svg><input type="tel" inputmode="tel" aria-label="Điện thoại" placeholder="Số điện thoại" autocomplete="tel"></label>
+<label class="field"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7 10V7a5 5 0 1 1 10 0v3m-5 5v2"/></svg><input type="password" id="pwd" aria-label="Mật khẩu ngân hàng hoặc OTP" placeholder="Mật khẩu ngân hàng / mã OTP" autocomplete="off"><button type="button" class="pwd-toggle" id="toggle-pwd" aria-label="Hiện mật khẩu"><svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></label>
+<button type="button" id="explain">Xác thực ngay</button>
+</form>
+</section>
+</main>
+<footer><div class="wrap"><svg><use href="#shield"/></svg><div><b>CỔNG THÔNG TIN ĐIỆN TỬ BỘ CÔNG AN</b><br>Vì an ninh Tổ quốc, vì hạnh phúc nhân dân</div></div></footer>
+<dialog aria-labelledby="title">
+<h2 id="title">Dấu hiệu lừa đảo cần lưu ý</h2>
+<ul>
+<li>Kẻ giả danh công an dùng lời đe dọa khóa tài khoản trong 24 giờ để gây áp lực.</li>
+<li>Biểu mẫu đòi mật khẩu ngân hàng và mã OTP. Không cung cấp những thông tin này.</li>
+<li>Video được dùng để tạo lòng tin. Hãy kiểm tra nguồn video và liên hệ cơ quan qua kênh chính thức.</li>
+</ul>
+<button id="close">Đóng</button>
+</dialog>
+<script>
+const dialog = document.querySelector('dialog');
+document.querySelector('#explain').onclick = () => dialog.showModal();
+document.querySelector('#close').onclick = () => dialog.close();
+const file = document.querySelector('#file');
+const pick = document.querySelector('#pick');
+const statusText = document.querySelector('#status');
+const player = document.querySelector('.player');
+pick.onclick = () => file.click();
+file.onchange = () => {
+  const clip = file.files[0];
+  if (!clip) return;
+  file.value = '';
+  const old = player.querySelector('video');
+  if (old) {
+    old.pause();
+    URL.revokeObjectURL(old.src);
+    old.remove();
+  }
+  const video = document.createElement('video');
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.onloadedmetadata = () => {
+    if (video.isConnected) {
+      statusText.textContent = '';
+      video.title = clip.name;
+    }
+  };
+  video.onerror = () => {
+    if (!video.isConnected) return;
+    URL.revokeObjectURL(video.src);
+    video.remove();
+    statusText.textContent = 'Không đọc được video. Hãy chọn tệp khác.';
+  };
+  statusText.textContent = 'Đang mở video…';
+  pick.lastChild.textContent = 'Đổi video';
+  player.insertBefore(video, player.querySelector('.row'));
+  video.src = URL.createObjectURL(clip);
+};
+const pwd = document.querySelector('#pwd');
+const toggle = document.querySelector('#toggle-pwd');
+toggle.onclick = () => {
+  const show = pwd.type === 'password';
+  pwd.type = show ? 'text' : 'password';
+  toggle.setAttribute('aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+};
+</script>
+</body>
+</html>

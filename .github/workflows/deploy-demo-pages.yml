@@ -1,0 +1,64 @@
+name: Deploy Demo to GitHub Pages
+
+on:
+  push:
+    branches:
+      - demo-pages
+    paths:
+      - "demo/**"
+      - ".github/workflows/deploy-demo-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare static site
+        run: |
+          rm -rf _site
+          mkdir -p _site/xac-thuc-khan-cap
+
+          # Root URL: /ai-multimodal-security-extension/
+          cp demo/index.html _site/index.html
+          cp demo/bocongan.png _site/bocongan.png
+          cp demo/background.png _site/background.png
+
+          # Subpath URL: /ai-multimodal-security-extension/xac-thuc-khan-cap/
+          cp demo/index.html _site/xac-thuc-khan-cap/index.html
+          cp demo/bocongan.png _site/xac-thuc-khan-cap/bocongan.png
+          cp demo/background.png _site/xac-thuc-khan-cap/background.png
+
+          # Prevent Jekyll processing and search engine indexing
+          touch _site/.nojekyll
+          printf "User-agent: *\nDisallow: /\n" > _site/robots.txt
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
