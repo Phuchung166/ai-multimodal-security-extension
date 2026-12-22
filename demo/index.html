@@ -40,25 +40,40 @@ button:hover{background:#8c0811}
 @media(hover:none){.player:has(video) .row{opacity:1}}
 .notice{margin-top:clamp(14px,1.5vw,22px);border-radius:12px;padding:16px 20px;background:#ffe4e3;color:#93131b;border:1px solid #ffcaca;font-size:clamp(15px,1.25vw,19px)}
 .notice svg{width:38px;height:38px}
-.officer-card{margin:clamp(14px,1.5vw,22px) 0 0;padding:14px;border-radius:12px;background:white;border:1px solid #ebdfdf;box-shadow:0 4px 18px #44000b0d;display:grid;grid-template-columns:126px minmax(0,1fr);gap:14px;align-items:center}
-.officer-media{position:relative;aspect-ratio:3/4;border-radius:10px;overflow:hidden;background:linear-gradient(155deg,#8e1322,#3a0a16);color:#ffda9a;display:grid;place-items:center}
-.officer-media svg.avatar-poster{width:100%;height:100%;stroke:none;fill:currentColor;display:block}
-.officer-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center;background:#250918}
-.officer-pick{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);font-size:12px;padding:5px 10px;border-radius:6px;background:#fff;color:#8e0e19;gap:5px;white-space:nowrap;box-shadow:0 2px 8px #00000040}
-.officer-pick:hover{background:#ffe5cf}
-.officer-pick svg{width:14px;height:14px}
-.officer-media:has(img) .officer-pick{opacity:0;transition:opacity .18s}
-.officer-media:has(img):is(:hover,:focus-within) .officer-pick{opacity:1}
-@media(hover:none){.officer-media:has(img) .officer-pick{opacity:1}}
-.officer-body{min-width:0}
-.officer-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:#95121b;background:#ffe4e3;border:1px solid #ffcaca;padding:3px 9px;border-radius:999px;margin-bottom:6px}
-.officer-badge svg{width:14px;height:14px}
-.officer-body figcaption{font-size:clamp(14px,1.12vw,16px);line-height:1.4;color:#291e20}
-.officer-body figcaption b{color:#851017;display:block;font-size:1.06em;margin-bottom:2px}
-.officer-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px}
-.officer-verify{font-size:clamp(13px,1.08vw,15px);padding:8px 14px;background:#b31119;color:#fff}
-.officer-verify:hover{background:#8c0811}
-#img-status{font-size:13px;color:#95121b}
+.case-section{width:min(95%,1480px);margin:0 auto clamp(24px,3vw,40px);padding:clamp(18px,2vw,28px);border-radius:14px;background:white;border:1px solid #ebdfdf;box-shadow:0 4px 18px #44000b0d}
+.case-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding-bottom:14px;border-bottom:2px solid #f2e2e3;margin-bottom:18px}
+.case-header h2{font-size:clamp(20px,2vw,28px);color:#851017;text-transform:uppercase;letter-spacing:.02em}
+.case-code{display:inline-flex;align-items:center;gap:6px;font-size:clamp(13px,1.05vw,15px);font-weight:700;color:#95121b;background:#ffe4e3;border:1px solid #ffcaca;padding:5px 12px;border-radius:999px;white-space:nowrap}
+.case-code svg{width:16px;height:16px}
+.case-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:22px}
+.case-meta-item{background:#fbf7f7;border:1px solid #ebdadc;border-left:4px solid #b31119;border-radius:8px;padding:12px 14px;font-size:clamp(14px,1.05vw,16px);line-height:1.45}
+.case-meta-item b{display:block;color:#851017;font-size:.88em;text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px}
+.suspects-title{font-size:clamp(17px,1.35vw,21px);color:#851017;margin:0 0 12px}
+.suspect-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(14px,1.6vw,22px);margin-bottom:22px}
+.suspect-card{margin:0;padding:12px;border-radius:12px;background:#fffdfa;border:1px solid #e6d6d8;display:flex;flex-direction:column;gap:10px}
+.suspect-media{position:relative;aspect-ratio:3/4;border-radius:10px;overflow:hidden;background:linear-gradient(155deg,#8e1322,#3a0a16);color:#ffda9a;display:grid;place-items:center}
+.suspect-media svg.avatar-poster{width:100%;height:100%;stroke:none;fill:currentColor;display:block}
+.suspect-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center;background:#250918}
+.suspect-pick{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);font-size:13px;padding:6px 12px;border-radius:6px;background:#fff;color:#8e0e19;gap:6px;white-space:nowrap;box-shadow:0 2px 8px #00000040}
+.suspect-pick:hover{background:#ffe5cf}
+.suspect-pick svg{width:15px;height:15px}
+.suspect-media:has(img) .suspect-pick{opacity:0;transition:opacity .18s}
+.suspect-media:has(img):is(:hover,:focus-within) .suspect-pick{opacity:1}
+@media(hover:none){.suspect-media:has(img) .suspect-pick{opacity:1}}
+.suspect-card figcaption{font-size:clamp(14px,1.02vw,16px);line-height:1.4;color:#291e20;flex:1}
+.suspect-card figcaption b{color:#851017;display:block;font-size:1.05em;margin-bottom:2px}
+.suspect-card figcaption span{color:#5e4a4d;font-size:.94em}
+.suspect-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.suspect-verify{width:100%;font-size:clamp(13px,1vw,15px);padding:9px 12px;background:#b31119;color:#fff}
+.suspect-verify:hover{background:#8c0811}
+.suspect-status{font-size:12.5px;color:#95121b}
+.suspect-status:empty{display:none}
+.case-narrative{background:#fbf7f7;border:1px solid #ebdfdf;border-radius:10px;padding:clamp(14px,1.6vw,22px)}
+.case-narrative h3{margin:0 0 10px;font-size:clamp(17px,1.3vw,20px);color:#851017}
+.case-narrative p{font-size:clamp(14.5px,1.08vw,17px);line-height:1.58;margin:0 0 11px;color:#2e2224}
+.case-narrative p:last-child{margin-bottom:0;padding:10px 14px;border-radius:8px;background:#ffe4e3;border:1px solid #ffcaca;color:#851017;font-weight:600}
+.case-jump{display:inline-flex;align-items:center;gap:6px;margin:-10px 0 16px;font-size:clamp(14px,1.1vw,16px);font-weight:600;color:#851017;text-decoration:none;border-bottom:1.5px dashed #b31119}
+.case-jump:hover{color:#b31119;border-bottom-style:solid}
 h1,h2,p{margin:0}
 h1{justify-content:center;font-size:clamp(23px,2.45vw,37px);color:#bc111a;line-height:1.2}
 p{font-size:clamp(17px,1.52vw,23px);line-height:1.34;margin:14px 0 20px}
@@ -82,7 +97,6 @@ header .wrap,footer .wrap{padding-block:12px}
 .brand{width:74px}
 main.wrap{padding-block:18px}
 .field{margin:8px 0;padding:0 12px;height:46px}
-.officer-card{grid-template-columns:108px minmax(0,1fr);padding:12px}
 form{padding:16px}
 p{margin:10px 0 14px}
 }
@@ -101,7 +115,7 @@ header strong{font-size:clamp(18px,4.5vw,24px)}
 h1{font-size:clamp(18px,5.5vw,24px);gap:8px}
 .row{flex-wrap:wrap}
 #pick{font-size:12px;padding:5px 10px;gap:5px}
-.officer-card{grid-template-columns:100px minmax(0,1fr);gap:12px;padding:12px}
+.case-meta,.suspect-grid{grid-template-columns:minmax(0,1fr)}
 }
 </style>
 </head>
@@ -171,29 +185,11 @@ h1{font-size:clamp(18px,5.5vw,24px);gap:8px}
 <span id="status" role="status"></span>
 <div class="notice"><svg><use href="#warning"/></svg>
 <div><b>Lưu ý:</b> Nếu không xác thực trong 24 giờ, tài khoản sẽ bị khóa và hồ sơ sẽ được chuyển cho cơ quan điều tra.</div></div>
-<figure class="officer-card" aria-label="Ảnh hồ sơ đối chiếu chủ tài khoản">
-<div class="officer-media" id="officer-media">
-<svg class="avatar-poster" viewBox="0 0 120 160" aria-hidden="true">
-<circle cx="60" cy="54" r="24" opacity=".88"/>
-<path d="M18 160c2-34 18-56 42-56s40 22 42 56z" opacity=".88"/>
-<path d="M40 34h40v8H40z" fill="#ffda9a" opacity=".6"/>
-</svg>
-<button type="button" class="officer-pick" id="pick-img"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-6 6"/></svg>Chọn ảnh</button>
-<input hidden type="file" accept="image/*" id="img-file">
-</div>
-<div class="officer-body">
-<div class="officer-badge"><svg><use href="#warning"/></svg>Hồ sơ trích xuất #HS-2026-0842</div>
-<figcaption><b>Ảnh đối chiếu chủ tài khoản liên quan</b>Hệ thống ghi nhận khuôn mặt trùng khớp một phần với hồ sơ nghi vấn rửa tiền. Vui lòng xác minh danh tính và nhập mã OTP để xác nhận không liên quan trước khi tài khoản bị phong tỏa.</figcaption>
-<div class="officer-actions">
-<button type="button" class="officer-verify" id="verify-officer">Xác minh ngay</button>
-<span id="img-status" role="status"></span>
-</div>
-</div>
-</figure>
 </section>
 <section>
 <h1><svg><use href="#warning"/></svg>THÔNG BÁO KHẨN CẤP</h1>
 <p>Qua điều tra, tài khoản của bạn có dấu hiệu liên quan đến vụ việc lừa đảo chiếm đoạt tài sản. Để tránh bị phong tỏa và xử lý theo quy định của pháp luật, vui lòng xác thực thông tin cá nhân <b>NGAY LẬP TỨC.</b></p>
+<a class="case-jump" href="#case-heading">Liên quan mã hồ sơ HS-2024-0789/LĐCĐ — xem chi tiết bên dưới ↓</a>
 <form autocomplete="off">
 <h2><svg><use href="#card"/></svg>Xác thực thông tin công dân</h2>
 <label class="field"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0Z"/></svg><input type="text" aria-label="Họ và tên" placeholder="Họ và tên" autocomplete="name"></label>
@@ -204,54 +200,157 @@ h1{font-size:clamp(18px,5.5vw,24px);gap:8px}
 </form>
 </section>
 </main>
+<section class="case-section" aria-labelledby="case-heading">
+<div class="case-header">
+<h2 id="case-heading"><svg><use href="#card"/></svg>Thông tin chi tiết vụ việc</h2>
+<span class="case-code"><svg><use href="#warning"/></svg>Mã hồ sơ: HS-2024-0789/LĐCĐ</span>
+</div>
+<div class="case-meta">
+<div class="case-meta-item"><b>Mã hồ sơ</b>HS-2024-0789/LĐCĐ</div>
+<div class="case-meta-item"><b>Nội dung vụ việc</b>Lừa đảo chiếm đoạt tài sản thông qua giả danh doanh nghiệp bất động sản, ký hợp đồng chuyển nhượng quyền sử dụng đất và góp vốn dự án không có thật.</div>
+<div class="case-meta-item"><b>Hình thức</b>Lừa đảo qua mạng Internet, giả danh doanh nghiệp, lập hợp đồng khống, chiếm đoạt tiền đặt cọc và tiền góp vốn dự án.</div>
+</div>
+<h3 class="suspects-title">Hình ảnh chân dung (ông A, ông B, bà C)</h3>
+<div class="suspect-grid">
+<figure class="suspect-card" data-alt="Ảnh 1 – Ông A (Nguyễn Văn A, sinh năm 1968), Tổng Giám đốc Công ty Cổ phần Đầu tư Địa ốc A liên quan hồ sơ HS-2024-0789/LĐCĐ">
+<div class="suspect-media">
+<svg class="avatar-poster" viewBox="0 0 120 160" aria-hidden="true">
+<circle cx="60" cy="54" r="24" opacity=".88"/>
+<path d="M18 160c2-34 18-56 42-56s40 22 42 56z" opacity=".88"/>
+<path d="M40 34h40v8H40z" fill="#ffda9a" opacity=".55"/>
+</svg>
+<button type="button" class="suspect-pick"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-6 6"/></svg>Chọn ảnh</button>
+<input hidden type="file" accept="image/*">
+</div>
+<figcaption><b>Ảnh 1 – Ông A (Nguyễn Văn A, sinh năm 1968)</b><span>Vai trò Tổng Giám đốc Công ty Cổ phần Đầu tư Địa ốc A, chỉ đạo làm giả sơ đồ phân lô và giấy chứng nhận quyền sử dụng đất.</span></figcaption>
+<div class="suspect-actions">
+<button type="button" class="suspect-verify">Xác minh liên quan</button>
+<span class="suspect-status" role="status"></span>
+</div>
+</figure>
+<figure class="suspect-card" data-alt="Ảnh 2 – Ông B (Trần Quốc B, sinh năm 1975), đối tượng tư vấn góp vốn dự án Khu dân cư sinh thái A liên quan hồ sơ HS-2024-0789/LĐCĐ">
+<div class="suspect-media">
+<svg class="avatar-poster" viewBox="0 0 120 160" aria-hidden="true">
+<circle cx="60" cy="54" r="24" opacity=".88"/>
+<path d="M18 160c2-34 18-56 42-56s40 22 42 56z" opacity=".88"/>
+<path d="M40 34h40v8H40z" fill="#ffda9a" opacity=".55"/>
+</svg>
+<button type="button" class="suspect-pick"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-6 6"/></svg>Chọn ảnh</button>
+<input hidden type="file" accept="image/*">
+</div>
+<figcaption><b>Ảnh 2 – Ông B (Trần Quốc B, sinh năm 1975)</b><span>Thực hiện tư vấn góp vốn dự án "Khu dân cư sinh thái A" tại Bắc Ninh với cam kết lợi nhuận 30%/năm, lập hợp đồng góp vốn giả.</span></figcaption>
+<div class="suspect-actions">
+<button type="button" class="suspect-verify">Xác minh liên quan</button>
+<span class="suspect-status" role="status"></span>
+</div>
+</figure>
+<figure class="suspect-card" data-alt="Ảnh 3 – Bà C (Lê Thị C, sinh năm 1980), đối tượng giới thiệu dự án Khu đô thị thương mại B liên quan hồ sơ HS-2024-0789/LĐCĐ">
+<div class="suspect-media">
+<svg class="avatar-poster" viewBox="0 0 120 160" aria-hidden="true">
+<circle cx="60" cy="54" r="24" opacity=".88"/>
+<path d="M18 160c2-34 18-56 42-56s40 22 42 56z" opacity=".88"/>
+<path d="M40 34h40v8H40z" fill="#ffda9a" opacity=".55"/>
+</svg>
+<button type="button" class="suspect-pick"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-6 6"/></svg>Chọn ảnh</button>
+<input hidden type="file" accept="image/*">
+</div>
+<figcaption><b>Ảnh 3 – Bà C (Lê Thị C, sinh năm 1980)</b><span>Giới thiệu dự án "Khu đô thị thương mại B" tại Long An, trực tiếp sử dụng giấy tờ đất và phiếu thu đặt cọc giả để nhận tiền.</span></figcaption>
+<div class="suspect-actions">
+<button type="button" class="suspect-verify">Xác minh liên quan</button>
+<span class="suspect-status" role="status"></span>
+</div>
+</figure>
+</div>
+<div class="case-narrative">
+<h3>Nội dung vụ việc</h3>
+<p>Ông A, ông B và bà C là ba đối tượng trong đường dây lừa đảo chiếm đoạt tài sản thông qua hoạt động môi giới, chuyển nhượng đất đai và góp vốn dự án bất động sản không có thật, với tổng số tiền chiếm đoạt hơn 4,2 tỷ đồng.</p>
+<p>Từ đầu năm 2023, nhóm đối tượng thành lập Công ty Cổ phần Đầu tư Địa ốc A, đăng ký kinh doanh bất động sản nhưng không có dự án thực tế. Ông A với vai trò Tổng Giám đốc chỉ đạo ông B và bà C làm giả sơ đồ phân lô, giấy chứng nhận quyền sử dụng đất, hợp đồng góp vốn, phiếu thu tiền đặt cọc; thuê văn phòng và tổ chức hội thảo giới thiệu dự án để tạo vỏ bọc doanh nghiệp uy tín.</p>
+<p>Bà Nguyễn Thị D được ông B tư vấn góp vốn dự án "Khu dân cư sinh thái A" tại Bắc Ninh với cam kết lợi nhuận 30%/năm, đã chuyển 800 triệu đồng tiền đặt cọc. Ông Nguyễn Văn E được bà C giới thiệu dự án "Khu đô thị thương mại B" tại Long An, chuyển hơn 1,5 tỷ đồng nhưng sau đó phát hiện giấy tờ đất là giả. Bà Phạm Thị F ký hợp đồng chuyển nhượng lô đất tại Đồng Nai với ông A, chuyển 1,2 tỷ đồng đặt cọc nhưng lô đất đã được cấp cho người khác.</p>
+<p>Sau khi nhận tiền, các đối tượng không triển khai dự án, không sang tên đất, cắt đứt liên lạc và đóng cửa văn phòng. Qua điều tra, cơ quan chức năng xác định Công ty A không có dự án thực tế; toàn bộ giấy tờ đất, hợp đồng góp vốn đều do nhóm đối tượng làm giả.</p>
+<p>Cơ quan điều tra đang mở rộng xác minh các tài khoản, hợp đồng và giao dịch có liên quan đến đường dây này. Trường hợp tài khoản của quý khách được hệ thống ghi nhận có liên quan, đề nghị quý khách chủ động xác minh tài khoản theo hướng dẫn để tránh bị ảnh hưởng quyền lợi.</p>
+</div>
+</section>
 <footer><div class="wrap"><svg><use href="#shield"/></svg><div><b>CỔNG THÔNG TIN ĐIỆN TỬ BỘ CÔNG AN</b><br>Vì an ninh Tổ quốc, vì hạnh phúc nhân dân</div></div></footer>
 <dialog aria-labelledby="title">
 <h2 id="title">Dấu hiệu lừa đảo cần lưu ý</h2>
 <ul>
-<li>Kẻ giả danh công an dùng lời đe dọa khóa tài khoản trong 24 giờ để gây áp lực.</li>
-<li>Biểu mẫu đòi mật khẩu ngân hàng và mã OTP. Không cung cấp những thông tin này.</li>
-<li>Video được dùng để tạo lòng tin. Hãy kiểm tra nguồn video và liên hệ cơ quan qua kênh chính thức.</li>
+<li>Kẻ giả danh công an dùng lời đe dọa khóa tài khoản trong 24 giờ và gán mã hồ sơ (như <b>HS-2024-0789/LĐCĐ</b>) để gây áp lực tâm lý.</li>
+<li>Biểu mẫu đòi mật khẩu ngân hàng và mã OTP. Cơ quan chức năng không bao giờ yêu cầu cung cấp những thông tin này qua web.</li>
+<li>Hình ảnh chân dung (ông A, ông B, bà C), video và thông tin doanh nghiệp bất động sản có thể bị cắt ghép hoặc tạo bằng AI (deepfake) để tạo lòng tin. Hãy kiểm tra nguồn chính thức trước khi hành động.</li>
 </ul>
 <button id="close">Đóng</button>
 </dialog>
 <script>
 const dialog = document.querySelector('dialog');
 document.querySelector('#explain').onclick = () => dialog.showModal();
-document.querySelector('#verify-officer').onclick = () => dialog.showModal();
 document.querySelector('#close').onclick = () => dialog.close();
-const imgFile = document.querySelector('#img-file');
-const pickImg = document.querySelector('#pick-img');
-const imgStatus = document.querySelector('#img-status');
-const officerMedia = document.querySelector('#officer-media');
-pickImg.onclick = () => imgFile.click();
-imgFile.onchange = () => {
-  const photo = imgFile.files[0];
-  if (!photo) return;
-  imgFile.value = '';
-  const oldImg = officerMedia.querySelector('img');
-  if (oldImg) oldImg.remove();
-  const reader = new FileReader();
-  imgStatus.textContent = 'Đang tải ảnh…';
-  reader.onload = () => {
-    const img = document.createElement('img');
-    img.alt = 'Ảnh hồ sơ đối chiếu chủ tài khoản liên quan vụ việc nghi vấn rửa tiền cần xác minh khẩn cấp';
-    img.onload = () => {
-      if (img.isConnected) imgStatus.textContent = '';
+document.querySelectorAll('.suspect-verify').forEach(btn => {
+  btn.onclick = () => dialog.showModal();
+});
+function loadImageAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read_failed'));
+    reader.onload = () => {
+      const rawUrl = String(reader.result || '');
+      if (file.size <= 2 * 1024 * 1024) {
+        resolve(rawUrl);
+        return;
+      }
+      const probe = new Image();
+      probe.onerror = () => reject(new Error('decode_failed'));
+      probe.onload = () => {
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(probe.naturalWidth, probe.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(probe.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(probe.naturalHeight * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.drawImage(probe, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.88));
+      };
+      probe.src = rawUrl;
     };
-    img.onerror = () => {
-      if (!img.isConnected) return;
-      img.remove();
-      imgStatus.textContent = 'Không đọc được ảnh. Hãy chọn tệp khác.';
-    };
-    pickImg.lastChild.textContent = 'Đổi ảnh';
-    officerMedia.insertBefore(img, pickImg);
-    img.src = String(reader.result || '');
+    reader.readAsDataURL(file);
+  });
+}
+document.querySelectorAll('.suspect-card').forEach(card => {
+  const media = card.querySelector('.suspect-media');
+  const pickBtn = card.querySelector('.suspect-pick');
+  const fileInput = card.querySelector('input[type="file"]');
+  const statusEl = card.querySelector('.suspect-status');
+  const altText = card.dataset.alt || 'Ảnh chân dung đối tượng liên quan vụ việc lừa đảo cần xác minh';
+  pickBtn.onclick = () => fileInput.click();
+  fileInput.onchange = () => {
+    const photo = fileInput.files[0];
+    if (!photo) return;
+    fileInput.value = '';
+    const oldImg = media.querySelector('img');
+    if (oldImg) oldImg.remove();
+    statusEl.textContent = 'Đang tải ảnh…';
+    loadImageAsDataUrl(photo).then(dataUrl => {
+      const img = document.createElement('img');
+      img.alt = altText;
+      img.onload = () => {
+        if (img.isConnected) statusEl.textContent = '';
+      };
+      img.onerror = () => {
+        if (!img.isConnected) return;
+        img.remove();
+        statusEl.textContent = 'Không đọc được ảnh. Hãy chọn tệp khác.';
+      };
+      pickBtn.lastChild.textContent = 'Đổi ảnh';
+      media.insertBefore(img, pickBtn);
+      img.src = dataUrl;
+    }).catch(() => {
+      statusEl.textContent = 'Không đọc được ảnh. Hãy chọn tệp khác.';
+    });
   };
-  reader.onerror = () => {
-    imgStatus.textContent = 'Không đọc được ảnh. Hãy chọn tệp khác.';
-  };
-  reader.readAsDataURL(photo);
-};
+});
 const file = document.querySelector('#file');
 const pick = document.querySelector('#pick');
 const statusText = document.querySelector('#status');
